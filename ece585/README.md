@@ -54,12 +54,36 @@ To try a single run first (W1 with the DMA engine and KV transfer on, about 30 s
 | `study_tp.json` | TP3, TP100s | 6 | TP3 about 2 min, TP100s about 30 min |
 
 `--only` runs a subset, for example `--only '^W1_'`. In a run folder, `work/token_records.txt` has the time of
-every token (in ps) and `stats/` has the link, queue, core, transfer and request counters as CSV files.
+every token (in ps) and `stats/` has the counters (see Counters).
 
 The quick and W100s suites run each workload in six configurations: `base` (DMA engine and KV transfer off),
 `dma`, `kv` (16 KiB receive buffer), `both`, `kv4m` and `both4m` (4 MiB buffer). The TP suite runs `kvoff`,
 `kv16k` and `kv4m`, all with the DMA engine on. All runs use packet mode and
 `noc.start_input_only`.
+
+## Counters
+
+`npusim --stats-dir DIR` writes five CSV files into `DIR` when the run ends; the suites pass it, so every run folder
+has them in `stats/`. The counters only observe: runs with and without the option are identical. Times are in ns.
+
+- `links.csv`: one row per router, port, network and message kind. Ports `W`, `E`, `N` and `S` are the links to the
+  neighboring routers, `CORE` the router's own core and `HOST` the host; `_IN` marks the incoming side. Networks:
+  `data` and `ctrl`. Kinds: `CONFIG`, `S_DATA` (START data), `DATA_ACT` (stage activations), `DATA_KV`, `DATA_COLL`
+  (transfers inside a tensor-parallel group), and on the control network `REQUEST`, `ACK` and `DONE`. Columns:
+  messages, packets, bytes and the time the link was busy.
+- `queues.csv`: one row per router queue (`din_` and `dout_` for data in and out, `cin_` and `cout_` for control,
+  `host_` for the host's queues). Columns: average, maximum and final occupancy, `msg_ns` (messages times time
+  waited), and the time the front message could not move, by cause: `next_full_ns` (the next router's input was
+  full), `core_busy_ns` (the receiving core was busy or its KV buffer full), `locked_ns` (the output was locked by
+  another packet train) and `out_full_ns` (the output queue was full).
+- `cores.csv`: one row per core: time waiting for the receiver's "ready" (`ack_wait_ns`), for data
+  (`recv_data_ns`) and for START data (`recv_start_ns`), sending data itself (`send_data_ns`), DMA engine busy
+  (`dma_busy_ns`), KV writes into HBM (`kv_hbm_write_ns`) and KV writes waiting for the core's own HBM reads
+  (`kv_hbm_wait_ns`). `kv_hbm_charged_ns` is always 0.
+- `transfers.csv`: one row per transfer: kind (`activation`, `kv` or `collective`), source and destination core,
+  tag, request (KV), packets, bytes, and the times of the REQUEST, the "ready", the first and last packet sent, the
+  last packet received and, for KV, the last byte in HBM.
+- `requests.csv`: one row per request: its decode pipeline, the start of its prefill and its admission to decode.
 
 ## Compare
 
