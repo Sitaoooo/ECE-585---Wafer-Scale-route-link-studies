@@ -1,3 +1,19 @@
+## ECE 585 course project
+
+This repository is our course project for ECE 585. It extends [WaferAI-SIM](https://github.com/IPADS-SAI/WaferAI-SIM) by IPADS-SAI ([paper: arXiv 2510.05632](https://arxiv.org/abs/2510.05632)), which is released under the MIT License (the LICENSE file is kept as is). The original README follows below.
+
+What we added is controlled by settings in the `noc` section of the simulation config:
+
+- `dma_engine`: each core hands its outgoing transfers to a DMA engine instead of sending them itself.
+- `kv_transfer`: prefill cores send the KV cache to the decode cores over the mesh. `kv_ni_bytes` sets the receive buffer of a decode core's network interface (default 16384).
+- `start_input_only`: the host's START data carries only the model input.
+
+`dma_engine`, `kv_transfer` and `start_input_only` are on by default in `sched_pds` mode. The paper's fig11 workloads (300 requests) need `noc.kv_transfer` set to `false`, because the KV transfer handles at most 256 requests.
+
+`npusim --stats-dir DIR` writes link, queue, core, transfer and request counters as CSV files into `DIR`. We also fixed a few bugs in the original code (see the commit history). Our scripts for building on Della and running the study are in `ece585/`.
+
+---
+
 <div align="center">
 <picture>
 <img alt="WaferAI-SIM" src="doc/images/logo.png" width=50%>
