@@ -97,6 +97,8 @@ public:
     deque<Send_prim *> dma_jobs_;
     sc_event ev_dma_job_;
     sc_time dma_rx_busy_ = SC_ZERO_TIME;
+    deque<sc_time> dma_rx_done_;
+    deque<pair<Msg, sc_time>> dma_inbox_;
     struct KvPkt { int req, src, bytes; bool last; };
     deque<KvPkt> kv_ni_;
     int kv_ni_bytes_ = 0;
@@ -209,6 +211,7 @@ public:
     void req_logic();
     void take_send_slot(bool ctrl);
     void dma_logic();
+    bool dma_pick(int tag, sc_time &done);
     void ni_answer_requests();
     void kv_drain_logic();
     void kv_land(const KvPkt &pk, long bytes);

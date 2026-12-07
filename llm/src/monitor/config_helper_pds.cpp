@@ -95,12 +95,12 @@ config_helper_pds::config_helper_pds(string filename, sc_event *ev_sig,
         pipe_bound.assign(n, 0);
         pass_bound.assign(n, 0);
         g_kv_host = this;
-        if (prefill_stage != decode_stage || tp_size != 1 || prefill_iters != 1 || req_cnt > 256)
-            LOG_ERROR(config_helper_pds.cpp) << "noc.kv_transfer needs prefill_stage == "
-                "decode_stage, tp_size 1, prefill_iters 1 and at most 256 requests";
+        if (prefill_stage != decode_stage || (int)json_template_d.size() != tp_size ||
+            prefill_iters != 1 || req_cnt > 256)
+            LOG_ERROR(config_helper_pds.cpp) << "noc.kv_transfer needs prefill_stage == decode_stage, "
+                "the same tp_size in prefill and decode, prefill_iters 1 and at most 256 requests";
     }
-    if (SPEC_DMA_ENGINE && tp_size != 1)
-        LOG_ERROR(config_helper_pds.cpp) << "noc.dma_engine needs tp_size 1";
+    if (g_stats) g_stats->group_size(tp_size);
 
     for (int i = 0; i < req_cnt; i++) {
         RequestRecord record =
@@ -498,12 +498,13 @@ void config_helper_pds::kv_bind(RequestRecord &req) {
 }
 
 void config_helper_pds::kv_release(bool notify) {
+    int parts = prefill_stage * tp_size;
     if (!busy_d)
         for (auto &rec : requestRecords)
-            if (rec.phase == DECODE && rec.kv_parts < prefill_stage)
+            if (rec.phase == DECODE && rec.kv_parts < parts)
                 return;
     for (auto &rec : requestRecords)
-        if (rec.phase == DECODE && rec.kv_parts == prefill_stage && !rec.kv_released) {
+        if (rec.phase == DECODE && rec.kv_parts == parts && !rec.kv_released) {
             rec.kv_released = true;
             idle_decode[rec.decode_pipe].push(rec.id);
             if (!busy_d) {
@@ -575,6 +576,39 @@ void config_helper_pds::generate_prims(int i, vector<Msg> &temp_buffer) {
         }
     }
 
+    auto add_kv = [&](int c, int &prim_seq, vector<Msg> &out, bool end) {
+        int k = stage_index[c / tp_size];
+        bool sent = false;
+        for (auto &st : status.batchInfo) {
+            if (st.type != PREFILL)
+                continue;
+            int bytes = 0;
+            for (auto &work : template_cores[c - i].worklist)
+                for (PrimBase *pp : work.prims)
+                    if (pp->name == "matmul_forward_pd") {
+                        CompBase *cp = (CompBase *)pp;
+                        bytes += 2 * (cp->data_byte * cp->param_value["B"] *
+                                      cp->param_value["OC"] * st.token_num / 3);
+                    }
+            int dest = (prefill_core + requestRecords[st.req_id].decode_pipe * decode_stage + k - 1) * tp_size + c - i;
+            int tag = KV_TAG_BASE + st.req_id;
+            Send_prim *kreq = new Send_prim(SEND_TYPE::SEND_REQ, dest, tag);
+            Recv_prim *kack = new Recv_prim(RECV_TYPE::RECV_ACK);
+            Send_prim *kdat = new Send_prim(SEND_TYPE::SEND_DATA, dest, tag);
+            kdat->output_label = "";
+            CalculatePacketNum(bytes, 1, 1, kdat->max_packet, kdat->end_length);
+            if (kdat->max_packet > 65535)
+                LOG_ERROR(config_helper_pds.cpp) << "KV part larger than 65535 packets";
+            for (PrimBase *x : {(PrimBase *)kreq, (PrimBase *)kack, (PrimBase *)kdat}) {
+                g_prim_stash.push_back(x);
+                out.push_back(Msg(false, MSG_TYPE::CONFIG, ++prim_seq, c, x->serialize()[0]));
+            }
+            sent = true;
+        }
+        if (end && sent)
+            out.back().is_end_ = true;
+    };
+
     // 对于tp组的第一个核，标记输出标签
     string output_label = "";
 
@@ -583,6 +617,10 @@ void config_helper_pds::generate_prims(int i, vector<Msg> &temp_buffer) {
     for (int core_id = i; core_id < i + tp_size; core_id++) {
         int index = core_id / GRID_X;
         int prim_seq = 0;
+        bool kv_tail = false;
+        if (SPEC_KV_TRANSFER && status.job_type == JOB_PREFILL && core_id != i)
+            for (auto &st : status.batchInfo)
+                kv_tail = kv_tail || st.type == PREFILL;
 
         // 每个核生成一个set_batch
         // 如果本迭代没有工作，且不为tp组的第一个核，则作为最后一个原语
@@ -670,7 +708,7 @@ void config_helper_pds::generate_prims(int i, vector<Msg> &temp_buffer) {
 
                     // 如果为最后一个work，且不为tp组第一个核，则为最后一条原语
                     temp_config.push_back(Msg(
-                        core_id != i &&
+                        core_id != i && !kv_tail &&
                             w ==
                                 template_cores[core_id - i].worklist.size() - 1,
                         MSG_TYPE::CONFIG, ++prim_seq, core_id,
@@ -681,6 +719,8 @@ void config_helper_pds::generate_prims(int i, vector<Msg> &temp_buffer) {
             // 如果本迭代没有工作，且为tp组第一个核，则需要加入RECV_START空转一轮
             add_recv(prim_seq, true, core_id, 1, core_id);
         }
+        if (kv_tail)
+            add_kv(core_id, prim_seq, temp_config, true);
 
         // 处理数据流向下一个cores
         // 这里只有tp_group的第一个核才需要发送
@@ -774,35 +814,8 @@ void config_helper_pds::generate_prims(int i, vector<Msg> &temp_buffer) {
                                           core_id, send_data->serialize()[0]));
             }
 
-            if (SPEC_KV_TRANSFER && status.job_type == JOB_PREFILL) {
-                int k = stage_index[core_id / tp_size];
-                for (auto &st : status.batchInfo) {
-                    if (st.type != PREFILL)
-                        continue;
-                    int bytes = 0;
-                    for (auto &work : template_cores[core_id - i].worklist)
-                        for (PrimBase *pp : work.prims)
-                            if (pp->name == "matmul_forward_pd") {
-                                CompBase *cp = (CompBase *)pp;
-                                bytes += 2 * (cp->data_byte * cp->param_value["B"] *
-                                              cp->param_value["OC"] * st.token_num / 3);
-                            }
-                    int dest = (prefill_core + requestRecords[st.req_id].decode_pipe * decode_stage + k - 1) * tp_size;
-                    int tag = KV_TAG_BASE + st.req_id;
-                    Send_prim *kreq = new Send_prim(SEND_TYPE::SEND_REQ, dest, tag);
-                    Recv_prim *kack = new Recv_prim(RECV_TYPE::RECV_ACK);
-                    Send_prim *kdat = new Send_prim(SEND_TYPE::SEND_DATA, dest, tag);
-                    kdat->output_label = "";
-                    CalculatePacketNum(bytes, 1, 1, kdat->max_packet, kdat->end_length);
-                    if (kdat->max_packet > 65535)
-                        LOG_ERROR(config_helper_pds.cpp) << "KV part larger than 65535 packets";
-                    for (PrimBase *x : {(PrimBase *)kreq, (PrimBase *)kack, (PrimBase *)kdat}) {
-                        g_prim_stash.push_back(x);
-                        temp_buffer.push_back(Msg(false, MSG_TYPE::CONFIG, ++prim_seq, core_id,
-                                                  x->serialize()[0]));
-                    }
-                }
-            }
+            if (SPEC_KV_TRANSFER && status.job_type == JOB_PREFILL)
+                add_kv(core_id, prim_seq, temp_buffer, false);
             if (recv_late)
                 temp_buffer.push_back(Msg(false, MSG_TYPE::CONFIG, ++prim_seq, core_id,
                                           recv_data_2->serialize()[0]));

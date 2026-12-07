@@ -426,6 +426,7 @@ void WorkerCoreExecutor::recv_logic() {
         bool job_done = false;
         vector<sc_bv<128>> segments; // 单个原语配置的所有数据包
         sc_time t_prim = sc_time_stamp();
+        sc_time rx_done = SC_ZERO_TIME;
 
         LOG_INFO(PRIM) << "Core " << cid << " start receive primitive "
                        << GetEnumRecvType(prim->type);
@@ -515,6 +516,9 @@ void WorkerCoreExecutor::recv_logic() {
 
                     Msg temp;
                     // 表示 当前周期该核有需要处理的msg 的recv包
+                    if (SPEC_DMA_ENGINE && prim->type == RECV_DATA)
+                        while (!dma_pick(prim->tag_id, rx_done))
+                            wait(ev_recv_msg_type_[MSG_TYPE::DATA]);
                     if (prim->type == RECV_DATA) {
                         while (!msg_buffer_[MSG_TYPE::DATA].size())
                             wait(ev_recv_msg_type_[MSG_TYPE::DATA]);
@@ -651,8 +655,8 @@ void WorkerCoreExecutor::recv_logic() {
             }
         }
 
-        if (SPEC_DMA_ENGINE && prim->type == RECV_DATA && dma_rx_busy_ > sc_time_stamp())
-            wait(dma_rx_busy_ - sc_time_stamp());
+        if (SPEC_DMA_ENGINE && prim->type == RECV_DATA && rx_done > sc_time_stamp())
+            wait(rx_done - sc_time_stamp());
         if (g_stats) g_stats->core_prim(cid, false, prim->type, sc_time_stamp() - t_prim);
         ev_block.notify(CYCLE, SC_NS);
         wait();
@@ -791,6 +795,20 @@ void WorkerCoreExecutor::dma_logic() {
         dma_jobs_.pop_front();
         delete job;
     }
+}
+
+bool WorkerCoreExecutor::dma_pick(int tag, sc_time &done) {
+    queue<Msg> &q = msg_buffer_[MSG_TYPE::DATA];
+    for (; !q.empty(); q.pop(), dma_rx_done_.pop_front())
+        dma_inbox_.push_back({q.front(), dma_rx_done_.front()});
+    for (auto it = dma_inbox_.begin(); it != dma_inbox_.end(); ++it)
+        if (it->first.tag_id_ == tag) {
+            q.push(it->first);
+            done = max(done, it->second);
+            dma_inbox_.erase(it);
+            return true;
+        }
+    return false;
 }
 
 void WorkerCoreExecutor::ni_answer_requests() {

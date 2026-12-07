@@ -11,8 +11,9 @@
 Stats *g_stats = nullptr;
 
 namespace {
-const int KINDS = MSG_TYPE_NUM + 1;
-const char *KIND_NAME[KINDS] = {"CONFIG", "DATA_ACT", "REQUEST", "ACK", "DONE", "S_DATA", "P_DATA", "DATA_KV"};
+const int KINDS = MSG_TYPE_NUM + 2;
+const char *KIND_NAME[KINDS] = {"CONFIG", "DATA_ACT", "REQUEST", "ACK", "DONE", "S_DATA", "P_DATA", "DATA_KV",
+                                "DATA_COLL"};
 const char *PORT_NAME[SP_NUM] = {"W", "E", "N", "S", "CORE", "HOST",
                                  "W_IN", "E_IN", "N_IN", "S_IN", "CORE_IN", "HOST_IN"};
 const char *DIR_NAME[5] = {"W", "E", "N", "S", "CORE"};
@@ -74,7 +75,9 @@ void Stats::route_block(int rid, int q, bool locked, bool full) {
 }
 
 void Stats::link(int rid, int port, int net, const Msg &m) {
-    int k = m.msg_type_ == DATA && IsKvTag(m.tag_id_) ? MSG_TYPE_NUM : (int)m.msg_type_;
+    int k = m.msg_type_ == DATA && IsKvTag(m.tag_id_) ? MSG_TYPE_NUM
+          : m.msg_type_ == DATA && same_group(m.source_, m.des_) ? MSG_TYPE_NUM + 1
+          : (int)m.msg_type_;
     if (k < 0 || k >= KINDS) return;
     LinkRec &L = links_[(((size_t)rid * SP_NUM + port) * 2 + net) * KINDS + k];
     long long p = m.roofline_packets_;
@@ -199,7 +202,8 @@ void Stats::dump(const std::string &dir) {
         for (size_t i = 0; i < xfers_.size(); i++) {
             const Xfer &x = xfers_[i];
             bool kv = IsKvTag(x.tag);
-            fprintf(f, "%zu,%s,%d,%d,%d,%s,%lld,%lld", i, kv ? "kv" : "activation", x.src, x.dst, x.tag,
+            const char *kind = kv ? "kv" : same_group(x.src, x.dst) ? "collective" : "activation";
+            fprintf(f, "%zu,%s,%d,%d,%d,%s,%lld,%lld", i, kind, x.src, x.dst, x.tag,
                     kv ? std::to_string(x.tag - KV_TAG_BASE).c_str() : "", x.packets, x.bytes);
             for (long long t : x.t) fprintf(f, ",%s", ns(t).c_str());
             fprintf(f, "\n");

@@ -44,9 +44,12 @@ public:
     void kv_write(int cid, long ns);
     void kv_wait(int cid, sc_time dt);
     void req(int id, int what, long long value);
+    void group_size(int n) { tp_ = n; }
     void dump(const std::string &dir);
 
 private:
+    int tp_ = 1;
+    bool same_group(int a, int b) const { return tp_ > 1 && a / tp_ == b / tp_; }
     struct RouterRec {
         RouterUnit *r = nullptr;
         long long last = 0;

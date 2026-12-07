@@ -423,8 +423,10 @@ void WorkerCoreExecutor::poll_buffer_i() {
         ev_recv_msg_type_[m.msg_type_].notify(0, SC_NS);
 
         bool dma_data = SPEC_DMA_ENGINE && m.msg_type_ == MSG_TYPE::DATA;
-        if (dma_data)
+        if (dma_data) {
             dma_rx_busy_ = max(dma_rx_busy_, sc_time_stamp()) + sc_time(m.roofline_packets_ * CYCLE, SC_NS);
+            dma_rx_done_.push_back(dma_rx_busy_);
+        }
         if (!dma_data && IsBlockableMsgType(m.msg_type_) &&
             msg_buffer_[m.msg_type_].size() >= MAX_BUFFER_PACKET_SIZE) {
             core_busy_o.write(true);
