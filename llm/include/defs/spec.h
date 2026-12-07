@@ -26,6 +26,7 @@ extern bool SPEC_SEND_RECV_PARALLEL;  // 发送与接收原语是否同时进行
 extern bool SPEC_DMA_ENGINE;
 extern bool SPEC_KV_TRANSFER;
 extern int SPEC_KV_NI_BYTES;
+extern bool SPEC_START_INPUT_ONLY;
 
 // hardware config中包含的参数
 extern int HW_CORE_CREDIT; //  在PD模式中，单核每一拍可安排的任务量

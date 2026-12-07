@@ -22,6 +22,7 @@ bool SPEC_SEND_RECV_PARALLEL = false;
 bool SPEC_DMA_ENGINE = false;
 bool SPEC_KV_TRANSFER = false;
 int SPEC_KV_NI_BYTES = 16384;
+bool SPEC_START_INPUT_ONLY = false;
 
 int HW_CORE_CREDIT = 5;
 int HW_PD_RATIO = 4;

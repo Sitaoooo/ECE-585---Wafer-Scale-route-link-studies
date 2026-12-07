@@ -159,6 +159,12 @@ void config_helper_pds::fill_queue_start(queue<Msg> *q) {
             int size =
                 record.seq_len / record.prefill_iters * heads * head_size;
             int send_size_in_bit = size * sizeof(float) * 8;
+            if (SPEC_START_INPUT_ONLY) {
+                int g = status.id / tp_size;
+                if (stage_index[g] != 1 || (g >= prefill_core && record.decode_counter > 0))
+                    continue;
+                send_size_in_bit = (g < prefill_core ? size : heads * head_size) * 8;
+            }
             int pkg_num = (send_size_in_bit % M_D_DATA)
                               ? (send_size_in_bit / M_D_DATA + 1)
                               : (send_size_in_bit / M_D_DATA);
