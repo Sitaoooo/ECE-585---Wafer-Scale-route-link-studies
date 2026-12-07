@@ -97,6 +97,13 @@ public:
     deque<Send_prim *> dma_jobs_;
     sc_event ev_dma_job_;
     sc_time dma_rx_busy_ = SC_ZERO_TIME;
+    struct KvPkt { int req, src, bytes; bool last; };
+    deque<KvPkt> kv_ni_;
+    int kv_ni_bytes_ = 0;
+    bool kv_full_ = false;
+    double kv_hbm_bytes_ = 0;
+    long kv_part_bytes_ = 0;
+    sc_event ev_kv_push_, ev_kv_drained_;
 
 
     /* ----------------SendHelper------------------- */
@@ -203,6 +210,8 @@ public:
     void take_send_slot(bool ctrl);
     void dma_logic();
     void ni_answer_requests();
+    void kv_drain_logic();
+    void kv_land(const KvPkt &pk, long bytes);
 
     void send_helper(); // 同时在send和recv中被调用
     void call_systolic_array();

@@ -157,6 +157,7 @@ WorkerCoreExecutor::WorkerCoreExecutor(const sc_module_name &n, int s_cid,
 
     SC_THREAD(poll_buffer_i);
     if (SPEC_DMA_ENGINE) { SC_THREAD(dma_logic); }
+    if (SPEC_KV_TRANSFER) { SC_THREAD(kv_drain_logic); }
     sram_addr = new int(0);
 
     // 初始化PrimCoreContext
@@ -381,6 +382,16 @@ void WorkerCoreExecutor::poll_buffer_i() {
 
     while (true) {
         if (!data_sent_i.read()) {
+            if (SPEC_KV_TRANSFER && kv_full_) {
+                if (kv_ni_bytes_ < SPEC_KV_NI_BYTES) {
+                    kv_full_ = false;
+                    if (block_mark == MSG_TYPE::MSG_TYPE_NUM)
+                        core_busy_o.write(false);
+                    continue;
+                }
+                wait(ev_kv_drained_);
+                continue;
+            }
             if (block_mark < MSG_TYPE::MSG_TYPE_NUM) {
                 if (msg_buffer_[block_mark].size() < MAX_BUFFER_PACKET_SIZE) {
                     block_mark = MSG_TYPE::MSG_TYPE_NUM;
@@ -398,6 +409,16 @@ void WorkerCoreExecutor::poll_buffer_i() {
         Msg m = DeserializeMsg(channel_i.read());
         if (g_stats && m.msg_type_ == MSG_TYPE::DATA && m.is_end_)
             g_stats->xfer_recv(m.source_, cid, m.tag_id_);
+        if (SPEC_KV_TRANSFER && m.msg_type_ == MSG_TYPE::DATA && IsKvTag(m.tag_id_)) {
+            int b = m.roofline_packets_ * HW_NOC_PAYLOAD_PER_CYCLE * 16;
+            kv_ni_.push_back({m.tag_id_ - KV_TAG_BASE, m.source_, b, m.is_end_});
+            kv_ni_bytes_ += b;
+            ev_kv_push_.notify(SC_ZERO_TIME);
+            kv_full_ = kv_ni_bytes_ >= SPEC_KV_NI_BYTES;
+            core_busy_o.write(kv_full_ || block_mark < MSG_TYPE::MSG_TYPE_NUM);
+            wait(CYCLE, SC_NS);
+            continue;
+        }
         msg_buffer_[m.msg_type_].push(m);
         ev_recv_msg_type_[m.msg_type_].notify(0, SC_NS);
 
@@ -408,7 +429,9 @@ void WorkerCoreExecutor::poll_buffer_i() {
             msg_buffer_[m.msg_type_].size() >= MAX_BUFFER_PACKET_SIZE) {
             core_busy_o.write(true);
             block_mark = m.msg_type_;
-        } else
+        } else if (SPEC_KV_TRANSFER && kv_full_)
+            core_busy_o.write(true);
+        else
             core_busy_o.write(false);
 
         wait(CYCLE, SC_NS);
@@ -422,7 +445,7 @@ void WorkerCoreExecutor::poll_ctrl_buffer_i() {
             // 控制信道空闲时，检查当前所有控制消息类型的 buffer 是否有空间
             // 控制消息包括 REQUEST、ACK、DONE，它们不会被 IsBlockableMsgType 标记
             // 如果任何一个控制消息类型的 buffer 满了，就设置 busy
-            if ((!SPEC_DMA_ENGINE &&
+            if ((!(SPEC_DMA_ENGINE || SPEC_KV_TRANSFER) &&
                  msg_buffer_[MSG_TYPE::REQUEST].size() >= MAX_BUFFER_PACKET_SIZE) ||
                 msg_buffer_[MSG_TYPE::ACK].size() >= MAX_BUFFER_PACKET_SIZE ||
                 msg_buffer_[MSG_TYPE::DONE].size() >= MAX_BUFFER_PACKET_SIZE) {
@@ -443,7 +466,7 @@ void WorkerCoreExecutor::poll_ctrl_buffer_i() {
 
         // 检查所有控制消息类型的 buffer 是否满
         // 如果任何一个满了，就设置 busy，阻止接收更多消息
-        if ((!SPEC_DMA_ENGINE &&
+        if ((!(SPEC_DMA_ENGINE || SPEC_KV_TRANSFER) &&
              msg_buffer_[MSG_TYPE::REQUEST].size() >= MAX_BUFFER_PACKET_SIZE) ||
             msg_buffer_[MSG_TYPE::ACK].size() >= MAX_BUFFER_PACKET_SIZE ||
             msg_buffer_[MSG_TYPE::DONE].size() >= MAX_BUFFER_PACKET_SIZE) {

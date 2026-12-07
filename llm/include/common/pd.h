@@ -19,6 +19,9 @@ public:
     int prefill_distribute; // prefill已经派发几次iter
     int prefill_counter; // prefill已经执行几次iter
     int decode_counter;  // decode已经执行几次iter
+    int decode_pipe = -1;
+    int kv_parts = 0;
+    bool kv_released = false;
 
     RequestRecord(int id, int seq_len, int heads, int arrival_time) : id(id), seq_len(seq_len), arrival_time(arrival_time) {
         phase = UNTOUCHED;

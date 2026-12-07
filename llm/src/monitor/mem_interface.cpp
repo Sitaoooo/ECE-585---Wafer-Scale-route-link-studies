@@ -26,6 +26,8 @@ MemInterface::MemInterface(const sc_module_name &n, Event_engine *event_engine,
         config_helper = new config_helper_pds(config_name, &ev_req_handler);
     else if (SYSTEM_MODE == SIM_GPU_PD)
         config_helper = new config_helper_gpu_pd(config_name, &ev_req_handler);
+    if (SPEC_KV_TRANSFER && SYSTEM_MODE == SIM_PDS)
+        ((config_helper_pds *)config_helper)->ev_dis_config_ = &ev_dis_config;
 
     init();
 }

@@ -90,6 +90,15 @@ config_helper_pds::config_helper_pds(string filename, sc_event *ev_sig,
         queue<int> q;
         idle_decode.push_back(q);
     }
+    if (SPEC_KV_TRANSFER) {
+        int n = decode_core / decode_stage;
+        pipe_bound.assign(n, 0);
+        pass_bound.assign(n, 0);
+        g_kv_host = this;
+        if (prefill_stage != decode_stage || tp_size != 1 || prefill_iters != 1 || req_cnt > 256)
+            LOG_ERROR(config_helper_pds.cpp) << "noc.kv_transfer needs prefill_stage == "
+                "decode_stage, tp_size 1, prefill_iters 1 and at most 256 requests";
+    }
     if (SPEC_DMA_ENGINE && tp_size != 1)
         LOG_ERROR(config_helper_pds.cpp) << "noc.dma_engine needs tp_size 1";
 
@@ -225,9 +234,11 @@ void config_helper_pds::iter_done(PD_JOB type) {
                     token_record[record.id].push_back(
                         sc_time_stamp().to_double());
                     stage.token_num = 1;
-                    req_decode.push(stage.req_id);
-                    if (!busy_d)
-                        wait_schedule_d = true;
+                    if (!SPEC_KV_TRANSFER) {
+                        req_decode.push(stage.req_id);
+                        if (!busy_d)
+                            wait_schedule_d = true;
+                    }
                 }
                 break;
             case DECODE:
@@ -237,6 +248,7 @@ void config_helper_pds::iter_done(PD_JOB type) {
                 // decoding 阶段结束
                 if (record.decode_counter >= (2) / (eof_chance)) {
                     stage.type = record.phase = PD_DONE;
+                    if (SPEC_KV_TRANSFER) pipe_bound[record.decode_pipe]--;
 
                     if (++decode_done == requestRecords.size()) {
                         LOG_INFO(SYSTEM) << "All requests finished";
@@ -275,6 +287,8 @@ void config_helper_pds::iter_done(PD_JOB type) {
             stage_count++;
         }
     }
+    if (SPEC_KV_TRANSFER && type == JOB_PREFILL)
+        kv_release(false);
     // 无论chunk prefil 是否结束，当前的p_busy 都为false
     if (type == JOB_PREFILL)
         busy_p = false;
@@ -292,6 +306,7 @@ void config_helper_pds::iter_start(PD_JOB type) {
     vector<pair<int, vector<Stage>>> temp_stage;
 
     if (type == JOB_PREFILL) {
+        if (SPEC_KV_TRANSFER) fill(pass_bound.begin(), pass_bound.end(), 0);
         for (auto status : coreStatus) {
             int id = status.id / tp_size;
             if (id >= prefill_core)
@@ -340,6 +355,7 @@ void config_helper_pds::iter_start(PD_JOB type) {
                                       req.seq_len / req.prefill_iters));
                             req.phase = PREFILL;
                             if (g_stats) g_stats->req(req.id, RQ_PREFILL_START, sc_time_stamp().value());
+                            if (SPEC_KV_TRANSFER) kv_bind(req);
                             req.prefill_distribute++;
 
                             if (++done == batch_size)
@@ -458,6 +474,46 @@ void config_helper_pds::iter_start(PD_JOB type) {
 }
 
 void config_helper_pds::printSelf() {}
+
+void config_helper_pds::kv_bind(RequestRecord &req) {
+    int n = decode_core / decode_stage, q = -1;
+    for (int p = 0; p < n && q < 0; p++)
+        if (pass_bound[p] < HW_CORE_CREDIT && pipe_bound[p] < decode_stage * HW_CORE_CREDIT)
+            q = p;
+    if (q < 0) {
+        q = 0;
+        for (int p = 1; p < n; p++)
+            if (pipe_bound[p] < pipe_bound[q]) q = p;
+    }
+    req.decode_pipe = q;
+    pass_bound[q]++;
+    pipe_bound[q]++;
+    if (g_stats) g_stats->req(req.id, RQ_PIPE, q);
+}
+
+void config_helper_pds::kv_release(bool notify) {
+    if (!busy_d)
+        for (auto &rec : requestRecords)
+            if (rec.phase == DECODE && rec.kv_parts < prefill_stage)
+                return;
+    for (auto &rec : requestRecords)
+        if (rec.phase == DECODE && rec.kv_parts == prefill_stage && !rec.kv_released) {
+            rec.kv_released = true;
+            idle_decode[rec.decode_pipe].push(rec.id);
+            if (!busy_d) {
+                wait_schedule_d = true;
+                if (notify && ev_dis_config_) {
+                    ev_dis_config_->notify(CYCLE, SC_NS);
+                    plan_requested = true;
+                }
+            }
+        }
+}
+
+void config_helper_pds::kv_part_landed(int r) {
+    requestRecords[r].kv_parts++;
+    kv_release(true);
+}
 
 void config_helper_pds::generate_prims(int i, vector<Msg> &temp_buffer) {
     // 一个iter中有stage个core参与执行，id 1要流向id end，id end要传回id 1
@@ -712,6 +768,35 @@ void config_helper_pds::generate_prims(int i, vector<Msg> &temp_buffer) {
                                           core_id, send_data->serialize()[0]));
             }
 
+            if (SPEC_KV_TRANSFER && status.job_type == JOB_PREFILL) {
+                int k = stage_index[core_id / tp_size];
+                for (auto &st : status.batchInfo) {
+                    if (st.type != PREFILL)
+                        continue;
+                    int bytes = 0;
+                    for (auto &work : template_cores[core_id - i].worklist)
+                        for (PrimBase *pp : work.prims)
+                            if (pp->name == "matmul_forward_pd") {
+                                CompBase *cp = (CompBase *)pp;
+                                bytes += 2 * (cp->data_byte * cp->param_value["B"] *
+                                              cp->param_value["OC"] * st.token_num / 3);
+                            }
+                    int dest = (prefill_core + requestRecords[st.req_id].decode_pipe * decode_stage + k - 1) * tp_size;
+                    int tag = KV_TAG_BASE + st.req_id;
+                    Send_prim *kreq = new Send_prim(SEND_TYPE::SEND_REQ, dest, tag);
+                    Recv_prim *kack = new Recv_prim(RECV_TYPE::RECV_ACK);
+                    Send_prim *kdat = new Send_prim(SEND_TYPE::SEND_DATA, dest, tag);
+                    kdat->output_label = "";
+                    CalculatePacketNum(bytes, 1, 1, kdat->max_packet, kdat->end_length);
+                    if (kdat->max_packet > 65535)
+                        LOG_ERROR(config_helper_pds.cpp) << "KV part larger than 65535 packets";
+                    for (PrimBase *x : {(PrimBase *)kreq, (PrimBase *)kack, (PrimBase *)kdat}) {
+                        g_prim_stash.push_back(x);
+                        temp_buffer.push_back(Msg(false, MSG_TYPE::CONFIG, ++prim_seq, core_id,
+                                                  x->serialize()[0]));
+                    }
+                }
+            }
             if (recv_late)
                 temp_buffer.push_back(Msg(false, MSG_TYPE::CONFIG, ++prim_seq, core_id,
                                           recv_data_2->serialize()[0]));

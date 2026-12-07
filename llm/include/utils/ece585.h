@@ -11,6 +11,12 @@
 
 constexpr int KV_TAG_BASE = 0x8000;
 inline bool IsKvTag(int tag) { return tag >= KV_TAG_BASE && tag < 0xFFFF; }
+class config_helper_pds;
+extern config_helper_pds *g_kv_host;
+void KvHbmFetch(int cid, long need_ns);
+sc_time KvHbmBusy(int cid);
+void KvHbmWrite(int cid, long ns);
+void KvPartLanded(int req);
 
 enum StatPort { SP_W, SP_E, SP_N, SP_S, SP_CORE, SP_HOST,
                 SP_W_IN, SP_E_IN, SP_N_IN, SP_S_IN, SP_CORE_IN, SP_HOST_IN, SP_NUM };

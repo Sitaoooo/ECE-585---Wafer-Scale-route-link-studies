@@ -77,7 +77,7 @@ void WorkerCoreExecutor::send_logic() {
                                        prim->tag_id, length, sc_bv<128>(0x1));
                     temp_msg.roofline_packets_ = roofline_packets;
                     temp_msg.source_ = cid;
-                    if (SPEC_DMA_ENGINE) take_send_slot(false);
+                    if (SPEC_DMA_ENGINE || SPEC_KV_TRANSFER) take_send_slot(false);
                     send_buffer = temp_msg;
 
                     // send_helper_write = 3;
@@ -107,7 +107,7 @@ void WorkerCoreExecutor::send_logic() {
                 if (!ctrl_channel_avail_i.read())
                     wait(ev_ctrl_channel_avail_i);
 
-                if (SPEC_DMA_ENGINE) take_send_slot(true);
+                if (SPEC_DMA_ENGINE || SPEC_KV_TRANSFER) take_send_slot(true);
                 send_buffer =
                     Msg(MSG_TYPE::REQUEST, prim->des_id, prim->tag_id, cid);
 
@@ -128,7 +128,7 @@ void WorkerCoreExecutor::send_logic() {
                 if (!ctrl_channel_avail_i.read())
                     wait(ev_ctrl_channel_avail_i);
 
-                if (SPEC_DMA_ENGINE) take_send_slot(true);
+                if (SPEC_DMA_ENGINE || SPEC_KV_TRANSFER) take_send_slot(true);
                 send_buffer = Msg(MSG_TYPE::DONE, GRID_SIZE, cid);
 
                 if (SYSTEM_MODE == SIM_PD || SYSTEM_MODE == SIM_PDS) {
@@ -479,7 +479,7 @@ void WorkerCoreExecutor::recv_logic() {
                 // 如果是end包，则将recv_index归零，表示开始接收下一个core传来的数据（如果有的话）
                 if (temp.is_end_) {
                     // ACK 是控制消息，使用控制信道
-                    if (SPEC_DMA_ENGINE) {
+                    if (SPEC_DMA_ENGINE || SPEC_KV_TRANSFER) {
                         take_send_slot(true);
                     } else {
                         while (!atomic_helper_lock(sc_time_stamp(), 3) ||
@@ -593,7 +593,7 @@ void WorkerCoreExecutor::recv_logic() {
                 // 在模拟开始时接收配置，接收完毕之后发送一个ACK包给host，此原语需要对prim_queue进行压入，此原语执行完毕之后，进入RECV_DATA
                 if (wait_send) {
                     // ACK 是控制消息，使用控制信道
-                    if (SPEC_DMA_ENGINE) {
+                    if (SPEC_DMA_ENGINE || SPEC_KV_TRANSFER) {
                         take_send_slot(true);
                     } else {
                         while (!atomic_helper_lock(sc_time_stamp(), 3) ||
@@ -683,7 +683,7 @@ void WorkerCoreExecutor::req_logic() {
     queue<int> ack_queue;
 
     while (true) {
-        if (SPEC_DMA_ENGINE) ni_answer_requests();
+        if (SPEC_DMA_ENGINE || SPEC_KV_TRANSFER) ni_answer_requests();
         if (prim_queue.size()) {
             PrimBase *p = prim_queue.front();
 
@@ -710,7 +710,7 @@ void WorkerCoreExecutor::req_logic() {
                 // 发送ack包
                 // ACK 是控制消息，使用控制信道
                 while (ack_queue.size()) {
-                    if (SPEC_DMA_ENGINE) {
+                    if (SPEC_DMA_ENGINE || SPEC_KV_TRANSFER) {
                         take_send_slot(true);
                     } else {
                         while (!atomic_helper_lock(sc_time_stamp(), 3) ||
@@ -731,7 +731,7 @@ void WorkerCoreExecutor::req_logic() {
             }
         }
 
-        if (SPEC_DMA_ENGINE) ni_answer_requests();
+        if (SPEC_DMA_ENGINE || SPEC_KV_TRANSFER) ni_answer_requests();
         wait();
     }
 }
@@ -800,7 +800,7 @@ void WorkerCoreExecutor::ni_answer_requests() {
         while (!msg_buffer_[MSG_TYPE::REQUEST].empty()) {
             Msg r = msg_buffer_[MSG_TYPE::REQUEST].front();
             msg_buffer_[MSG_TYPE::REQUEST].pop();
-            if (SPEC_DMA_ENGINE)
+            if (SPEC_DMA_ENGINE || IsKvTag(r.tag_id_))
                 acks.push(r.source_);
             else
                 keep.push(r);
@@ -814,4 +814,44 @@ void WorkerCoreExecutor::ni_answer_requests() {
             ev_send_helper.notify(0, SC_NS);
         }
     }
+}
+
+void WorkerCoreExecutor::kv_drain_logic() {
+    const double rate = HW_BEHA_DRAM_UTIL * 15.0 * GetCoreHWConfig(cid)->dram_bw / 8;
+    while (true) {
+        while (kv_ni_.empty())
+            wait(ev_kv_push_);
+        for (sc_time w = KvHbmBusy(cid); w > SC_ZERO_TIME; w = KvHbmBusy(cid)) {
+            wait(w);
+            if (g_stats) g_stats->kv_wait(cid, w);
+        }
+        KvPkt pk = kv_ni_.front();
+        long t0 = (long)(kv_hbm_bytes_ / rate);
+        kv_hbm_bytes_ += pk.bytes;
+        long dt = (long)(kv_hbm_bytes_ / rate) - t0;
+        wait(dt, SC_NS);
+        KvHbmWrite(cid, dt);
+        kv_ni_.pop_front();
+        kv_ni_bytes_ -= pk.bytes;
+        kv_part_bytes_ += pk.bytes;
+        ev_kv_drained_.notify(SC_ZERO_TIME);
+        if (pk.last) {
+            kv_land(pk, kv_part_bytes_);
+            kv_part_bytes_ = 0;
+        }
+    }
+}
+
+void WorkerCoreExecutor::kv_land(const KvPkt &pk, long bytes) {
+    for (const char *kv : {"k", "v"}) {
+        char buf[100];
+        sprintf(buf, "%s%s%s#%d", ETERNAL_PREFIX, KVCACHE_PREFIX, kv, pk.req);
+        string key = buf;
+        AddrPosKey v(0, (int)(bytes / 2));
+        v.valid = false;
+        v.spill_size = bytes / 2;
+        core_context->sram_pos_locator_->addPair(key, v, true);
+    }
+    if (g_stats) g_stats->xfer_hbm(pk.src, cid, pk.req + KV_TAG_BASE);
+    KvPartLanded(pk.req);
 }

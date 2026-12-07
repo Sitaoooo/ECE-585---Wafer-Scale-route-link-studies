@@ -6,6 +6,7 @@
 
 #include "defs/spec.h"
 #include "router/router.h"
+#include "monitor/config_helper_pds.h"
 
 Stats *g_stats = nullptr;
 
@@ -214,4 +215,21 @@ void Stats::dump(const std::string &dir) {
         }
         fclose(f);
     }
+}
+
+config_helper_pds *g_kv_host = nullptr;
+
+void KvPartLanded(int req) { g_kv_host->kv_part_landed(req); }
+
+static std::vector<long long> hbm_busy_until_;
+void KvHbmFetch(int cid, long need) {
+    if ((int)hbm_busy_until_.size() <= cid) hbm_busy_until_.resize(cid + 1, 0);
+    hbm_busy_until_[cid] = std::max(hbm_busy_until_[cid], now_ps() + need * 1000LL);
+}
+sc_time KvHbmBusy(int cid) {
+    long long left = cid < (int)hbm_busy_until_.size() ? hbm_busy_until_[cid] - now_ps() : 0;
+    return left > 0 ? sc_time((double)left, SC_PS) : SC_ZERO_TIME;
+}
+void KvHbmWrite(int cid, long dt) {
+    if (g_stats) g_stats->kv_write(cid, dt);
 }

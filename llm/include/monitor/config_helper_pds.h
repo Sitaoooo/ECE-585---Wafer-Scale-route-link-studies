@@ -16,6 +16,9 @@ public:
     vector<Msg> temp_config;        // 存放所有还没有发出去的config
     vector<queue<int>> idle_decode; // 由于超过credit而需要被stall的decode
     queue<int> req_decode; // 做完prefill之后，等待进行decode的请求
+    vector<int> pipe_bound;
+    vector<int> pass_bound;
+    sc_event *ev_dis_config_ = nullptr;
 
     vector<vector<double>>
         token_record; // 记录每一个req的每一个token的处理完毕时间
@@ -76,4 +79,8 @@ public:
     void iter_done(PD_JOB type);
 
     void set_global_vars(int T, int tp_size = 1);
+
+    void kv_bind(RequestRecord &req);
+    void kv_release(bool notify);
+    void kv_part_landed(int r);
 };

@@ -6,6 +6,7 @@
 #include "memory/gpu/GPU_L1L2_Cache.h"
 #include "utils/print_utils.h"
 #include "utils/system_utils.h"
+#include "utils/ece585.h"
 
 
 #include "systemc.h"
@@ -226,6 +227,8 @@ void sram_first_write_generic(TaskCoreContext &context, int data_size_in_byte,
             float need_NS = (float)require_byte / HW_BEHA_DRAM_UTIL /
                             (15.0 * GetCoreHWConfig(context.cid)->dram_bw / 8);
             int need_cycles = need_NS;
+            if (SPEC_KV_TRANSFER)
+                KvHbmFetch(context.cid, need_cycles);
             wait(need_cycles, SC_NS);
         }
         context.event_engine->add_event("Core " + ToHexString(context.cid),
