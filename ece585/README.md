@@ -16,6 +16,22 @@ Then on a compute node. This builds SystemC and the simulator in about 4 minutes
 
 The simulator is `build/npusim`.
 
+## Inputs
+
+The simulator reads four files:
+
+- `--workload-config`: the requests, the model sizes and the program of each pipeline stage. Ours are in
+  `ece585/regress/workloads/` (see Workloads below).
+- `--hardware-config`: the chip: mesh size, link width, on-chip memory per core and compute array. We use
+  `hw_0_A64H60.json`, the chip of the paper's fig12.
+- `--simulation-config`: how the network and memory are modeled, the log level, and our `noc` switches. We use
+  `sim_default_spec.json`, with each suite's `sim_patch` merged in.
+- `--mapping-config`: not used in `sched_pds` mode, and `mapping_default.spec` is empty. Cores are assigned in
+  id order.
+
+`run_suite.py` passes all four: the workload named in the suite and these three files, all from
+`ece585/regress/workloads/`. A suite entry can name other files with `hardware`, `mapping` and `sim_base`.
+
 ## Run
 
 Start an allocation, for example:
