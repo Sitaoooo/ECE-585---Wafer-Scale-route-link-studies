@@ -163,6 +163,9 @@ void ParseSimulationConfig(json j) {
             SPEC_USE_DRAMSYS = conf_memory["use_dramsys"];
     }
 
+    if (SYSTEM_MODE == SIM_PDS)
+        SPEC_DMA_ENGINE = SPEC_KV_TRANSFER = SPEC_START_INPUT_ONLY = true;
+
     if (j.contains("noc")) {
         auto conf_noc = j["noc"];
         if (conf_noc.contains("use_beha_noc"))
@@ -183,13 +186,16 @@ void ParseSimulationConfig(json j) {
             SPEC_START_INPUT_ONLY = conf_noc["start_input_only"];
     }
     if ((SPEC_DMA_ENGINE || SPEC_KV_TRANSFER) && SYSTEM_MODE != SIM_PDS)
-        LOG_ERROR(config_utils.cpp) << "noc.dma_engine and noc.kv_transfer need mode sched_pds";
+        LOG_ERROR(config_utils.cpp) << "noc.dma_engine and noc.kv_transfer need mode sched_pds; "
+                                       "set noc.dma_engine and noc.kv_transfer to false";
     if ((SPEC_DMA_ENGINE || SPEC_KV_TRANSFER) && (SPEC_SEND_RECV_PARALLEL || SPEC_ROUTER_PIPE))
-        LOG_ERROR(config_utils.cpp) << "noc.dma_engine and noc.kv_transfer exclude send_recv_parallel and router_pipe";
+        LOG_ERROR(config_utils.cpp) << "noc.dma_engine and noc.kv_transfer exclude send_recv_parallel and router_pipe; "
+                                       "set noc.dma_engine and noc.kv_transfer to false";
     if (SPEC_KV_TRANSFER && (!SPEC_USE_BEHA_DRAM || SPEC_KV_NI_BYTES < HW_NOC_PAYLOAD_PER_CYCLE * 16))
-        LOG_ERROR(config_utils.cpp) << "noc.kv_transfer needs memory.use_beha_dram and kv_ni_bytes of one packet or more";
+        LOG_ERROR(config_utils.cpp) << "noc.kv_transfer needs memory.use_beha_dram and kv_ni_bytes of one packet or more; "
+                                       "set noc.kv_transfer to false";
     if (SPEC_START_INPUT_ONLY && SYSTEM_MODE != SIM_PDS)
-        LOG_ERROR(config_utils.cpp) << "noc.start_input_only needs mode sched_pds";
+        LOG_ERROR(config_utils.cpp) << "noc.start_input_only needs mode sched_pds; set noc.start_input_only to false";
 
     if (j.contains("gpu")) {
         auto conf_gpu = j["gpu"];

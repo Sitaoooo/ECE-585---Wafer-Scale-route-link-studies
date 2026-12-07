@@ -98,7 +98,8 @@ config_helper_pds::config_helper_pds(string filename, sc_event *ev_sig,
         if (prefill_stage != decode_stage || (int)json_template_d.size() != tp_size ||
             prefill_iters != 1 || req_cnt > 256)
             LOG_ERROR(config_helper_pds.cpp) << "noc.kv_transfer needs prefill_stage == decode_stage, "
-                "the same tp_size in prefill and decode, prefill_iters 1 and at most 256 requests";
+                "the same tp_size in prefill and decode, prefill_iters 1 and at most 256 requests; "
+                "set noc.kv_transfer to false";
     }
     if (g_stats) g_stats->group_size(tp_size);
 
@@ -598,7 +599,7 @@ void config_helper_pds::generate_prims(int i, vector<Msg> &temp_buffer) {
             kdat->output_label = "";
             CalculatePacketNum(bytes, 1, 1, kdat->max_packet, kdat->end_length);
             if (kdat->max_packet > 65535)
-                LOG_ERROR(config_helper_pds.cpp) << "KV part larger than 65535 packets";
+                LOG_ERROR(config_helper_pds.cpp) << "KV part larger than 65535 packets; set noc.kv_transfer to false";
             for (PrimBase *x : {(PrimBase *)kreq, (PrimBase *)kack, (PrimBase *)kdat}) {
                 g_prim_stash.push_back(x);
                 out.push_back(Msg(false, MSG_TYPE::CONFIG, ++prim_seq, c, x->serialize()[0]));
