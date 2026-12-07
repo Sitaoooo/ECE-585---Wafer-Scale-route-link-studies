@@ -311,6 +311,7 @@ void WorkerCoreExecutor::worker_core_execute() {
         }
 
         // 将原语重新填充到队列中
+        bool requeued = false;
         if (prim_refill) {
             bool flag = false;
             if (typeid(*p) == typeid(Recv_prim)) {
@@ -322,12 +323,15 @@ void WorkerCoreExecutor::worker_core_execute() {
 
             if (!flag)
                 prim_queue.emplace_back(p);
+            requeued = !flag;
         }
 
         if (conf_delete)
             delete p;
 
         prim_queue.pop_front();
+        if (SYSTEM_MODE == SIM_PDS && !conf_delete && !requeued)
+            delete p;
         wait(CYCLE, SC_NS);
     }
 }
@@ -346,6 +350,9 @@ void WorkerCoreExecutor::switch_prim_block() {
 PrimBase *WorkerCoreExecutor::parse_prim(vector<sc_bv<128>> segments) {
     int type = segments[0].range(7, 0).to_uint64();
     PrimBase *task = PrimFactory::getInstance().createPrim(type, false);
+    if (SYSTEM_MODE == SIM_PDS && !g_prim_stash.empty() &&
+        g_prim_stash.back() == task)
+        g_prim_stash.pop_back();
 
     task->deserialize(segments);
     task->prim_context = core_context;

@@ -122,6 +122,8 @@ void NpuBase::parseJson(json j) {
 
     if (j.contains("dram_address"))
         parseAddress(j["dram_address"]);
+    else
+        parseAddress(json::object());
 
     if (j.contains("sram_address"))
         parseSramLabel(j["sram_address"]);

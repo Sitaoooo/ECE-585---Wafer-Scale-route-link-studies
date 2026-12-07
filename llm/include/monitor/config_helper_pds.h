@@ -27,6 +27,7 @@ public:
     bool need_trigger_send_start; // 是否需要触发start data的发送
     bool wait_schedule_p;
     bool wait_schedule_d;
+    bool plan_requested = false;
     int g_recv_ack_cnt_p;
     int g_recv_ack_cnt_d;
     int g_recv_done_cnt_p;

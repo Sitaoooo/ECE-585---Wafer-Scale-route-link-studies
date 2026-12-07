@@ -133,6 +133,7 @@ void config_helper_pds::fill_queue_start(queue<Msg> *q) {
     for (auto status : coreStatus) {
         int index = status.id / GRID_X;
         int total_pkg = 0;
+        int last_body_roofline = 0;
         // 是 prefill 的核 但是prefill已经结束了
         if (!wait_send_start_prefill && status.id / tp_size < prefill_core)
             continue;
@@ -161,6 +162,7 @@ void config_helper_pds::fill_queue_start(queue<Msg> *q) {
                 m.source_ = GRID_SIZE;
                 m.roofline_packets_ = pkg_num;
                 q[index].push(m);
+                last_body_roofline = m.roofline_packets_;
             } else {
                 for (int j = 1; j <= pkg_num; j++) {
                     sc_bv<M_D_DATA> d(0x1);
@@ -171,6 +173,7 @@ void config_helper_pds::fill_queue_start(queue<Msg> *q) {
                     m.source_ = GRID_SIZE;
                     m.roofline_packets_ = 1;
                     q[index].push(m);
+                    last_body_roofline = m.roofline_packets_;
                 }
 
                 total_pkg += pkg_num;
@@ -178,8 +181,11 @@ void config_helper_pds::fill_queue_start(queue<Msg> *q) {
         }
 
         sc_bv<M_D_DATA> d(0x1);
-        q[index].push(Msg(true, MSG_TYPE::S_DATA, ++total_pkg, status.id, 0,
-                          status.id, 1, d));
+        Msg end_msg = Msg(true, MSG_TYPE::S_DATA, ++total_pkg, status.id, 0,
+                          status.id, 1, d);
+        end_msg.source_ = GRID_SIZE;
+        end_msg.roofline_packets_ = last_body_roofline;
+        q[index].push(end_msg);
 
         LOG_DEBUG(NETWORK) << "Config helper -> START data -> " << status.id;
     }
@@ -276,6 +282,8 @@ void config_helper_pds::iter_done(PD_JOB type) {
 void config_helper_pds::iter_start(PD_JOB type) {
     if (type == JOB_PREFILL && busy_p || type == JOB_DECODE && busy_d)
         return;
+
+    size_t base = temp_config.size();
 
     // 为每一个核进行schedule，如果这个核不是第一个stage，则复制前一个stage上一个iter的任务
     vector<pair<int, vector<Stage>>> temp_stage;
@@ -431,7 +439,7 @@ void config_helper_pds::iter_start(PD_JOB type) {
         }
 
         LOG_DEBUG(SCHEDULE) << "Complete idle";
-        temp_config.clear();
+        temp_config.resize(base);
     } else {
         for (auto msg : temp_buffer)
             temp_config.push_back(msg);
@@ -787,6 +795,7 @@ void config_helper_pds::parse_done_msg(Event_engine *event_engine,
         g_done_msg_p.clear();
         g_recv_done_cnt_p = 0;
         wait_schedule_p = true;
+        plan_requested = true;
         notify_event->notify(CYCLE, SC_NS);
     }
 
@@ -801,6 +810,7 @@ void config_helper_pds::parse_done_msg(Event_engine *event_engine,
         g_done_msg_d.clear();
         g_recv_done_cnt_d = 0;
         wait_schedule_d = true;
+        plan_requested = true;
         notify_event->notify(CYCLE, SC_NS);
     }
 }

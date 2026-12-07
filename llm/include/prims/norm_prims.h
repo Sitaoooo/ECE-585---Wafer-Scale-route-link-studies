@@ -31,9 +31,9 @@ public:
 
 class Recv_prim : public PrimBase {
 public:
-    RECV_TYPE type;
-    int tag_id;   // 和send原语对应的tag
-    int recv_cnt; // 需要接收到的end包数量（用于多发一）
+    RECV_TYPE type = RECV_CONF;
+    int tag_id = 0xFFFF; // 和send原语对应的tag
+    int recv_cnt = 0;    // 需要接收到的end包数量（用于多发一）
 
     int taskCoreDefault(TaskCoreContext &context);
 
@@ -52,14 +52,14 @@ public:
 
 class Send_prim : public PrimBase {
 public:
-    SEND_TYPE type;
-    int des_id;                        // 目标id
+    SEND_TYPE type = SEND_ACK;
+    int des_id = 0;                    // 目标id
     string output_label = UNSET_LABEL; // 需要从哪一个数据块标签获取结果，并发送
-    int max_packet;                    // 需要发送的包裹数量
-    int tag_id;                        // send_tag，用于与recv原语对应
-    int end_length;                    // 尾包长度，避免覆盖
+    int max_packet = 0;                // 需要发送的包裹数量
+    int tag_id = 0xFFFF;               // send_tag，用于与recv原语对应
+    int end_length = 0;                // 尾包长度，避免覆盖
 
-    int data_packet_id; // 已经发送的包裹数量
+    int data_packet_id = 0; // 已经发送的包裹数量
 
     int taskCoreDefault(TaskCoreContext &context);
 
@@ -97,7 +97,7 @@ public:
 class Set_batch : public PrimBase {
 public:
     vector<Stage> batch_info;
-    int auto_pd;
+    int auto_pd = 0;
 
     int taskCoreDefault(TaskCoreContext &context);
 
@@ -126,9 +126,9 @@ public:
 
 class Store_prim : public PrimBase {
 public:
-    int dram_addr;
-    int sram_addr;
-    int size;
+    int dram_addr = 0;
+    int sram_addr = 0;
+    int size = 0;
 
     int taskCoreDefault(TaskCoreContext &context);
 

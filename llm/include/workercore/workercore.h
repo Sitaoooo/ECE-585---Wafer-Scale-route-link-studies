@@ -53,12 +53,12 @@ class WorkerCoreExecutor : public sc_module {
 public:
     shared_ptr<PrimCoreContext> core_context; // 存储元数据
 
-    uint64_t MaxDramAddr; // 当前核最大的 dram 地址
-    unsigned int defaultDataLength;
-    int cid;
-    bool prim_refill;    // 是否通过原语重填的方式实现循环
-    int loop_cnt;        // 如果开启prim_refill，表明现在是第几个循环
-    int send_global_mem; // [yicheng] todo
+    uint64_t MaxDramAddr = 0; // 当前核最大的 dram 地址
+    unsigned int defaultDataLength = 0;
+    int cid = 0;
+    bool prim_refill = false; // 是否通过原语重填的方式实现循环
+    int loop_cnt = 0;         // 如果开启prim_refill，表明现在是第几个循环
+    int send_global_mem = -1; // [yicheng] todo
 
     /* ------------------PRIM----------------------- */
     sc_signal<bool> prim_block; // 用于指示当前运行的原语是否正在执行
@@ -85,20 +85,20 @@ public:
     sc_event
         ev_msg_process_end; // 当单个数据包处理结束之后触发，避免每个周期轮询
 
-    bool send_done; // 并行策略：send和recv并行
-    bool send_last_packet;
+    bool send_done = true; // 并行策略：send和recv并行
+    bool send_last_packet = false;
     sc_event
         ev_send_last_packet; // send和recv并行，只有在comp执行完毕之后，send才能发送最后一个数据包。
 
-    bool comp_done;                    // 并行策略：comp和send并行
+    bool comp_done = false;            // 并行策略：comp和send并行
     deque<PrimBase *> prim_queue;      // 用于存储所有需要依次执行的原语
     queue<PrimBase *> send_para_queue; // 并行策略：send和recv并行
 
 
     /* ----------------SendHelper------------------- */
     sc_time present_time = sc_time(0, SC_NS);
-    int send_helper_write; // 用于指示send
-                           // helper是要向data_sent_o写入true还是false
+    int send_helper_write = 0; // 用于指示send
+                               // helper是要向data_sent_o写入true还是false
 
     // 向router传递：是否可以向core传递信息（数据信道）
     sc_out<bool> core_busy_o;
@@ -136,38 +136,38 @@ public:
     sc_event ev_ctrl_msg_recv;  // 收到控制消息时触发
     /* ------------------------------------------------- */
 
-    Event_engine *event_engine;
+    Event_engine *event_engine = nullptr;
 
-    NB_GlobalMemIF *nb_global_mem_socket;
+    NB_GlobalMemIF *nb_global_mem_socket = nullptr;
 
 #if USE_NB_DRAMSYS == 1
-    NB_DcacheIF *nb_dcache_socket;
+    NB_DcacheIF *nb_dcache_socket = nullptr;
 #else
-    DcacheCore *dcache_socket;
+    DcacheCore *dcache_socket = nullptr;
 #endif
 #if USE_L1L2_CACHE == 1
-    L1Cache *core_lv1_cache;
+    L1Cache *core_lv1_cache = nullptr;
     // Processor *cache_processor;
-    GPUNB_dcacheIF *gpunb_dcache_if;
-    GpuPosLocator *gpu_pos_locator;
+    GPUNB_dcacheIF *gpunb_dcache_if = nullptr;
+    GpuPosLocator *gpu_pos_locator = nullptr;
 #else
 #endif
-    mem_access_unit *mem_access_port;
-    high_bw_mem_access_unit *high_bw_mem_access_port;
-    mem_access_unit *temp_mem_access_port;
-    high_bw_mem_access_unit *high_bw_temp_mem_access_port;
+    mem_access_unit *mem_access_port = nullptr;
+    high_bw_mem_access_unit *high_bw_mem_access_port = nullptr;
+    mem_access_unit *temp_mem_access_port = nullptr;
+    high_bw_mem_access_unit *high_bw_temp_mem_access_port = nullptr;
 
     // sram相关
-    int *sram_addr;                    // 用于记录当前sram可分配的起始地址
-    sc_event *start_nb_dram_event;     // 用于启动非阻塞dram访存
-    sc_event *end_nb_dram_event;       // 非阻塞sram访存结束标志
-    sc_event *start_nb_gpu_dram_event; // 用于启动非阻塞gpu dram访存
-    sc_event *end_nb_gpu_dram_event;   // 非阻塞gpu dram访存结束标志
-    sc_event *start_global_mem_event;  // 用于启动global memory访存
-    sc_event *end_global_mem_event;    // global memory访存结束标志
-    sc_event *start_sram_event;
-    sc_event *end_sram_event;
-    SRAMWriteModule *sram_writer;
+    int *sram_addr = nullptr;                    // 用于记录当前sram可分配的起始地址
+    sc_event *start_nb_dram_event = nullptr;     // 用于启动非阻塞dram访存
+    sc_event *end_nb_dram_event = nullptr;       // 非阻塞sram访存结束标志
+    sc_event *start_nb_gpu_dram_event = nullptr; // 用于启动非阻塞gpu dram访存
+    sc_event *end_nb_gpu_dram_event = nullptr;   // 非阻塞gpu dram访存结束标志
+    sc_event *start_global_mem_event = nullptr;  // 用于启动global memory访存
+    sc_event *end_global_mem_event = nullptr;    // global memory访存结束标志
+    sc_event *start_sram_event = nullptr;
+    sc_event *end_sram_event = nullptr;
+    SRAMWriteModule *sram_writer = nullptr;
 
     SC_HAS_PROCESS(WorkerCoreExecutor);
     WorkerCoreExecutor(const sc_module_name &n, int s_cid,

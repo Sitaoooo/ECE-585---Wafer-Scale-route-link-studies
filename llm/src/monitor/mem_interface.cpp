@@ -209,6 +209,7 @@ void MemInterface::distribute_config() {
             ((config_helper_pd *)config_helper)->iter_start();
         else if (SYSTEM_MODE == SIM_PDS) {
             config_helper_pds *helper = (config_helper_pds *)config_helper;
+            helper->plan_requested = false;
             if (helper->wait_schedule_p)
                 helper->iter_start(JOB_PREFILL);
             if (helper->wait_schedule_d)
@@ -232,6 +233,9 @@ void MemInterface::distribute_config() {
         if (writable) {
             ev_write.notify(CYCLE, SC_NS);
             wait(write_done.posedge_event());
+            if (SYSTEM_MODE == SIM_PDS &&
+                ((config_helper_pds *)config_helper)->plan_requested)
+                ev_dis_config.notify(CYCLE, SC_NS);
             LOG_INFO(MEM_INTF) << "End config distribution";
             event_engine->add_event(this->name(), "Sending Config", "E",
                                     Trace_event_util());
@@ -378,15 +382,7 @@ void MemInterface::write_helper() {
         write_done.write(false);
         LOG_INFO(MEM_INTF) << "Start write operation";
 
-        // 立刻将buffer中的内容复制到本地，并清空全局buffer
-        queue<Msg> temp_buffer[GRID_X];
-        for (int i = 0; i < GRID_X; i++) {
-            while (write_buffer[i].size()) {
-                Msg t = write_buffer[i].front();
-                temp_buffer[i].push(t);
-                write_buffer[i].pop();
-            }
-        }
+        queue<Msg> *temp_buffer = write_buffer;
 
         while (true) {
             bool stop_flag = true; // 是否已经全部发送完毕
@@ -457,6 +453,7 @@ void MemInterface::req_handler() {
 
                 wait(next_time - sc_time_stamp());
                 LOG_INFO(MEM_INTF) << "Start to dispatch request " << i;
+                pd->plan_requested = true;
                 ev_dis_config.notify(0, SC_NS);
             }
         } else if (SYSTEM_MODE == SIM_GPU_PD) {

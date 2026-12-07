@@ -74,6 +74,7 @@ void WorkerCoreExecutor::send_logic() {
                                        prim->data_packet_id, prim->des_id, 0,
                                        prim->tag_id, length, sc_bv<128>(0x1));
                     temp_msg.roofline_packets_ = roofline_packets;
+                    temp_msg.source_ = cid;
                     send_buffer = temp_msg;
 
                     // send_helper_write = 3;
@@ -244,6 +245,7 @@ void WorkerCoreExecutor::send_para_logic() {
                                         MSG_TYPE::DATA, s_prim->data_packet_id,
                                         s_prim->des_id, 0, s_prim->tag_id,
                                         length, sc_bv<128>(0x1));
+                                send_buffer.source_ = cid;
                                 int delay = 0;
                                 TaskCoreContext context =
                                     generate_context(this);
@@ -291,6 +293,7 @@ void WorkerCoreExecutor::send_para_logic() {
                                 MSG_TYPE::DATA, s_prim->data_packet_id,
                                 s_prim->des_id, 0, s_prim->tag_id, length,
                                 sc_bv<128>(0x1));
+                            send_buffer.source_ = cid;
                             int delay = 0;
                             TaskCoreContext context = generate_context(this);
                             delay = prim->taskCoreDefault(context);
@@ -392,6 +395,9 @@ void WorkerCoreExecutor::send_para_logic() {
                         GetEnumRecvType(
                             dynamic_cast<Recv_prim *>(prim)->type)));
             }
+
+            if (SYSTEM_MODE == SIM_PDS && !prim_refill)
+                delete prim;
         }
 
         send_done = true;

@@ -13,13 +13,13 @@ void Send_prim::printSelf() {}
 void Send_prim::deserialize(vector<sc_bv<128>> segments) {
     auto buffer = segments[0];
 
+    type = SEND_TYPE(buffer.range(59, 56).to_uint64());
     des_id = buffer.range(23, 8).to_uint64();
 
     if (type == SEND_DATA)
         output_label =
             g_addr_label_table.findRecord(buffer.range(35, 24).to_uint64());
 
-    type = SEND_TYPE(buffer.range(59, 56).to_uint64());
     max_packet = buffer.range(91, 60).to_uint64();
     tag_id = buffer.range(111, 92).to_uint64();
     end_length = buffer.range(119, 112).to_uint64();
