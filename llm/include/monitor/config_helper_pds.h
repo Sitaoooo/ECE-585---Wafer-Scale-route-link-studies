@@ -19,6 +19,8 @@ public:
     vector<int> pipe_bound;
     vector<int> pass_bound;
     sc_event *ev_dis_config_ = nullptr;
+    vector<int> phys_id;
+    vector<int> logic_id;
 
     vector<vector<double>>
         token_record; // 记录每一个req的每一个token的处理完毕时间

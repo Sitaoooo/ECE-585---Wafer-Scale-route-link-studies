@@ -62,6 +62,27 @@ config_helper_pds::config_helper_pds(string filename, sc_event *ev_sig,
         }
     }
 
+    for (auto &kv : g_core_remap)
+        if (kv.first < 0 || kv.first >= GRID_SIZE)
+            LOG_ERROR(config_helper_pds.cpp) << "mapping file: core " << kv.first << " does not exist";
+    phys_id.resize(GRID_SIZE);
+    logic_id.assign(GRID_SIZE, -1);
+    for (int x = 0; x < GRID_SIZE; x++) {
+        auto it = g_core_remap.find(x);
+        int p = it == g_core_remap.end() ? x : it->second;
+        if (p < 0 || p >= GRID_SIZE) {
+            LOG_ERROR(config_helper_pds.cpp) << "mapping file: core " << x << " cannot move to core " << p
+                                             << ", which does not exist";
+            p = x;
+        } else if (logic_id[p] >= 0) {
+            LOG_ERROR(config_helper_pds.cpp) << "mapping file: cores " << logic_id[p] << " and " << x
+                                             << " would both run on core " << p;
+        }
+        phys_id[x] = p;
+        if (logic_id[p] < 0)
+            logic_id[p] = x;
+    }
+
     int arr_size = config_reqs["arrival"].size();
     if (arr_size < req_cnt) {
         for (int i = 0; i < arr_size; i++)
@@ -126,7 +147,7 @@ void config_helper_pds::fill_queue_config(queue<Msg> *q) {
     // 将temp中的所有内容搬运到q中，并清空temp
     LOG_INFO(NETWORK) << "Config helper start CONFIG distribution";
     for (auto msg : temp_config) {
-        auto des = msg.des_;
+        auto des = msg.des_ = phys_id[msg.des_];
         int index = des / GRID_X;
         q[index].push(msg);
     }
@@ -144,7 +165,8 @@ void config_helper_pds::fill_queue_start(queue<Msg> *q) {
         return;
     // 为什么这里 start 都需要发
     for (auto status : coreStatus) {
-        int index = status.id / GRID_X;
+        int des = phys_id[status.id];
+        int index = des / GRID_X;
         int total_pkg = 0;
         int last_body_roofline = 0;
         // 是 prefill 的核 但是prefill已经结束了
@@ -176,7 +198,7 @@ void config_helper_pds::fill_queue_start(queue<Msg> *q) {
             if (SPEC_USE_BEHA_NOC) {
                 sc_bv<M_D_DATA> d(0x1);
                 int length = M_D_DATA;
-                Msg m = Msg(false, MSG_TYPE::S_DATA, ++total_pkg, status.id, 0,
+                Msg m = Msg(false, MSG_TYPE::S_DATA, ++total_pkg, des, 0,
                             status.id, M_D_DATA, d);
                 m.source_ = GRID_SIZE;
                 m.roofline_packets_ = pkg_num;
@@ -187,7 +209,7 @@ void config_helper_pds::fill_queue_start(queue<Msg> *q) {
                     sc_bv<M_D_DATA> d(0x1);
 
                     Msg m =
-                        Msg(false, MSG_TYPE::S_DATA, j + total_pkg, status.id,
+                        Msg(false, MSG_TYPE::S_DATA, j + total_pkg, des,
                             M_D_DATA * (j - 1), status.id, M_D_DATA, d);
                     m.source_ = GRID_SIZE;
                     m.roofline_packets_ = 1;
@@ -200,7 +222,7 @@ void config_helper_pds::fill_queue_start(queue<Msg> *q) {
         }
 
         sc_bv<M_D_DATA> d(0x1);
-        Msg end_msg = Msg(true, MSG_TYPE::S_DATA, ++total_pkg, status.id, 0,
+        Msg end_msg = Msg(true, MSG_TYPE::S_DATA, ++total_pkg, des, 0,
                           status.id, 1, d);
         end_msg.source_ = GRID_SIZE;
         end_msg.roofline_packets_ = last_body_roofline;
@@ -223,7 +245,7 @@ void config_helper_pds::iter_done(PD_JOB type) {
         done_msg = g_done_msg_d;
 
     for (auto msg : done_msg) {
-        int id = msg.source_ / tp_size;
+        int id = logic_id[msg.source_] / tp_size;
         // 不是prefil 和 decoding 最后一个核发过来的
         // 比如最开始几拍，可能只有前面几个stage core 会有 done 信号
         if (id < prefill_core && stage_index[id] != prefill_stage ||
@@ -591,7 +613,7 @@ void config_helper_pds::generate_prims(int i, vector<Msg> &temp_buffer) {
                         bytes += 2 * (cp->data_byte * cp->param_value["B"] *
                                       cp->param_value["OC"] * st.token_num / 3);
                     }
-            int dest = (prefill_core + requestRecords[st.req_id].decode_pipe * decode_stage + k - 1) * tp_size + c - i;
+            int dest = phys_id[(prefill_core + requestRecords[st.req_id].decode_pipe * decode_stage + k - 1) * tp_size + c - i];
             int tag = KV_TAG_BASE + st.req_id;
             Send_prim *kreq = new Send_prim(SEND_TYPE::SEND_REQ, dest, tag);
             Recv_prim *kack = new Recv_prim(RECV_TYPE::RECV_ACK);
@@ -684,7 +706,7 @@ void config_helper_pds::generate_prims(int i, vector<Msg> &temp_buffer) {
 
                 // 发送原语，遵循work中的cast
                 for (auto ca : work.cast) {
-                    int next_id = ca.dest + i;
+                    int next_id = phys_id[ca.dest + i];
                     Send_prim *send_req =
                         new Send_prim(SEND_TYPE::SEND_REQ, next_id, ca.tag + i);
                     Recv_prim *recv_ack = new Recv_prim(RECV_TYPE::RECV_ACK);
@@ -758,10 +780,10 @@ void config_helper_pds::generate_prims(int i, vector<Msg> &temp_buffer) {
             PrimBase *recv_data_2 =
                 new Recv_prim(RECV_TYPE::RECV_DATA, recv_tag, 1);
             PrimBase *send_req =
-                new Send_prim(SEND_TYPE::SEND_REQ, send_dest, send_tag);
+                new Send_prim(SEND_TYPE::SEND_REQ, phys_id[send_dest], send_tag);
             PrimBase *recv_ack = new Recv_prim(RECV_TYPE::RECV_ACK);
             Send_prim *send_data =
-                new Send_prim(SEND_TYPE::SEND_DATA, send_dest, send_tag);
+                new Send_prim(SEND_TYPE::SEND_DATA, phys_id[send_dest], send_tag);
             send_data->output_label = output_label;
             g_prim_stash.push_back(recv_data_2);
             g_prim_stash.push_back(send_req);
@@ -838,7 +860,7 @@ void config_helper_pds::parse_ack_msg(Event_engine *event_engine, int flow_id,
                             Trace_event_util());
 
     for (auto m : g_temp_ack_msg) {
-        int cid = m.source_;
+        int cid = logic_id[m.source_];
         LOG_DEBUG(NETWORK) << "Config helper <- ACK <- " << cid << ", type "
                            << coreStatus[cid / tp_size].job_type;
 
@@ -882,7 +904,7 @@ void config_helper_pds::parse_done_msg(Event_engine *event_engine,
                             Trace_event_util());
 
     for (auto m : g_temp_done_msg) {
-        int cid = m.source_;
+        int cid = logic_id[m.source_];
         LOG_DEBUG(NETWORK) << "Config helper <- DONE <- " << cid
                            << ", type: " << coreStatus[cid / tp_size].job_type;
 
