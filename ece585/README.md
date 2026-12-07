@@ -99,3 +99,11 @@ All use the model of the paper's fig12 workload S42_21. W workloads run 6 prefil
 - The KV transfer needs the fixed-rate HBM model (`memory.use_beha_dram` true, the default). To time memory
   with DRAMSys instead, set `noc.kv_transfer` to false.
 - The paper's fig11 workloads (300 requests) also need `noc.kv_transfer` set to false.
+
+## TODO
+
+- Explicit core placement in `sched_pds` mode. The mapping file (`--mapping-config`, one `x:y` line per moved
+  core) is applied only in `dataflow` mode. In `sched_pds` the scheduler places stages by core id: core i is
+  stage (i mod 7) + 1, and its next stage is core i + 1. Supporting it means applying the same remap where the
+  scheduler addresses cores: the messages the host sends, the send targets in the programs (stage, KV and
+  group transfers), and the DONE and ACK messages coming back.
