@@ -925,6 +925,7 @@ void config_helper_pds::parse_done_msg(Event_engine *event_engine,
                             Trace_event_util(), sc_time(2, SC_NS));
 
     if (g_recv_done_cnt_p >= prefill_core) {
+        if (g_stats) g_stats->trace_barrier(0);
         iter_done(JOB_PREFILL);
 
         for (PrimBase *p : g_prim_stash) {
@@ -940,6 +941,7 @@ void config_helper_pds::parse_done_msg(Event_engine *event_engine,
     }
 
     if (g_recv_done_cnt_d >= decode_core) {
+        if (g_stats) g_stats->trace_barrier(1);
         iter_done(JOB_DECODE);
 
         for (PrimBase *p : g_prim_stash) {

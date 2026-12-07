@@ -85,6 +85,18 @@ has them in `stats/`. The counters only observe: runs with and without the optio
   last packet received and, for KV, the last byte in HBM.
 - `requests.csv`: one row per request: its decode pipeline, the start of its prefill and its admission to decode.
 
+With the environment variable `WAFERAI_TRACE_DIR` set to a folder, `--stats-dir` also writes a trace there. It
+shows which transfer waited behind which, for example whether a KV transfer held up an all-reduce step. It only
+observes, too.
+
+- `waits.csv`: one row per router queue, cause, waiting packet and blocker: the waiting packet's type, source,
+  destination, tag and transfer id (`row`, its `id` in `transfers.csv`), what it waited behind (`b_` columns: the
+  packet at the front of the full queue, or for `locked` the tag of the transfer holding the lock), and the summed
+  wait with its first and last time.
+- `prims.csv`: every send and receive step of every core: core, `S` or `R`, step type, tag, the peer core (sends)
+  or the number of messages expected (receives), start and end.
+- `barriers.csv`: the time of every round end (`P` prefill, `D` decode).
+
 ## Compare
 
     module load anaconda3/2025.12

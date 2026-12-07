@@ -45,10 +45,18 @@ public:
     void kv_wait(int cid, sc_time dt);
     void req(int id, int what, long long value);
     void group_size(int n) { tp_ = n; }
+    void trace_prim(int cid, bool send, int type, int tag, int peer, sc_time t0);
+    void trace_barrier(int job);
     void dump(const std::string &dir);
 
 private:
     int tp_ = 1;
+    void note(int rid, int q, int cause);
+    int row_of(const Msg &m) const;
+    std::string trace_dir_;
+    FILE *prims_ = nullptr, *bars_ = nullptr;
+    std::vector<std::array<std::array<int, 10>, SQ_NUM>> who_;
+    std::map<std::array<int, 13>, std::array<long long, 3>> waits_;
     bool same_group(int a, int b) const { return tp_ > 1 && a / tp_ == b / tp_; }
     struct RouterRec {
         RouterUnit *r = nullptr;

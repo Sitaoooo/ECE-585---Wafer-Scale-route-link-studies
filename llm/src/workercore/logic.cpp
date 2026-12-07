@@ -163,6 +163,7 @@ void WorkerCoreExecutor::send_logic() {
         }
 
         if (g_stats) g_stats->core_prim(cid, true, prim->type, sc_time_stamp() - t_prim);
+        if (g_stats) g_stats->trace_prim(cid, true, prim->type, prim->tag_id, prim->des_id, t_prim);
         ev_block.notify(CYCLE, SC_NS);
         wait();
     }
@@ -658,6 +659,7 @@ void WorkerCoreExecutor::recv_logic() {
         if (SPEC_DMA_ENGINE && prim->type == RECV_DATA && rx_done > sc_time_stamp())
             wait(rx_done - sc_time_stamp());
         if (g_stats) g_stats->core_prim(cid, false, prim->type, sc_time_stamp() - t_prim);
+        if (g_stats) g_stats->trace_prim(cid, false, prim->type, prim->tag_id, prim->recv_cnt, t_prim);
         ev_block.notify(CYCLE, SC_NS);
         wait();
     }

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 
 #include "defs/spec.h"
@@ -51,6 +52,16 @@ Stats::Stats(int grid_size)
       cur_(grid_size, -1), cores_(grid_size) {
     for (auto &R : routers_) std::fill(R.cause, R.cause + SQ_NUM, -1);
     for (auto &c : cores_) c.fill(0);
+    if (const char *d = getenv("WAFERAI_TRACE_DIR")) {
+        trace_dir_ = d;
+        std::error_code ec;
+        std::filesystem::create_directories(trace_dir_, ec);
+        prims_ = fopen((trace_dir_ + "/prims.csv").c_str(), "w");
+        bars_ = fopen((trace_dir_ + "/barriers.csv").c_str(), "w");
+        if (prims_) fprintf(prims_, "core,dir,type,tag,peer,start_ns,end_ns\n");
+        if (bars_) fprintf(bars_, "group,time_ns\n");
+        who_.resize(grid_size);
+    }
 }
 
 void Stats::router_step(RouterUnit *r) {
@@ -62,12 +73,69 @@ void Stats::router_step(RouterUnit *r) {
         R.area[q] += n * dt;
         R.max[q] = std::max(R.max[q], n);
         if (R.cause[q] >= 0) R.blocked[q][R.cause[q]] += dt;
+        if (R.cause[q] >= 0 && dt > 0 && !trace_dir_.empty()) {
+            std::array<int, 13> k;
+            k[0] = r->rid, k[1] = q, k[2] = R.cause[q];
+            std::copy(who_[r->rid][q].begin(), who_[r->rid][q].end(), k.begin() + 3);
+            auto &v = waits_[k];
+            if (!v[0]) v[1] = R.last;
+            v[0] += dt, v[2] = now;
+        }
         R.cause[q] = -1;
     }
     R.last = now;
 }
 
-void Stats::block(int rid, int q, int cause) { routers_[rid].cause[q] = cause; }
+void Stats::block(int rid, int q, int cause) {
+    routers_[rid].cause[q] = cause;
+    if (!trace_dir_.empty()) note(rid, q, cause);
+}
+
+int Stats::row_of(const Msg &m) const {
+    if (m.msg_type_ != DATA) return -1;
+    auto it = open_.find({m.source_, m.des_, m.tag_id_});
+    return it == open_.end() || it->second.empty() ? -1 : it->second.front();
+}
+
+void Stats::note(int rid, int q, int cause) {
+    auto &w = who_[rid][q];
+    w.fill(-1);
+    const RouterUnit *r = routers_[rid].r;
+    const std::queue<sc_bv<256>> *b = r ? queue_of(r, q) : nullptr;
+    if (!b || b->empty()) return;
+    Msg m = DeserializeMsg(b->front());
+    w[0] = m.msg_type_, w[1] = m.source_, w[2] = m.des_, w[3] = m.tag_id_, w[4] = row_of(m);
+    bool ctrl = q >= SQ_CIN && q < SQ_HOST_IN;
+    const std::queue<sc_bv<256>> *a = nullptr;
+    if (cause == SB_LOCKED) {
+        w[5] = DATA, w[8] = r->output_lock[GetNextHop(m.des_, rid)];
+        return;
+    }
+    if (cause == SB_NEXT_FULL && q < SQ_HOST_IN && q % 5 < 4) {
+        Directions dir = (Directions)(q % 5);
+        const RouterUnit *n = routers_[GetInputSource(dir, rid)].r;
+        int back = GetOpposeDirection(dir);
+        if (n) a = ctrl ? &n->ctrl_buffer_i[back] : &n->buffer_i[back];
+    } else if (cause == SB_OUT_FULL) {
+        int out = GetNextHop(m.des_, rid);
+        if (ctrl) a = out == HOST ? r->host_ctrl_buffer_o : &r->ctrl_buffer_o[out];
+        else a = out == HOST ? r->host_buffer_o : &r->buffer_o[out];
+    }
+    if (a && !a->empty()) {
+        Msg x = DeserializeMsg(a->front());
+        w[5] = x.msg_type_, w[6] = x.source_, w[7] = x.des_, w[8] = x.tag_id_, w[9] = row_of(x);
+    }
+}
+
+void Stats::trace_prim(int cid, bool send, int type, int tag, int peer, sc_time t0) {
+    if (prims_)
+        fprintf(prims_, "%d,%c,%d,%d,%d,%s,%s\n", cid, send ? 'S' : 'R', type, tag, peer,
+                ns((long long)t0.value()).c_str(), ns(now_ps()).c_str());
+}
+
+void Stats::trace_barrier(int job) {
+    if (bars_) fprintf(bars_, "%c,%s\n", job ? 'D' : 'P', ns(now_ps()).c_str());
+}
 
 void Stats::route_block(int rid, int q, bool locked, bool full) {
     if (locked) block(rid, q, SB_LOCKED);
@@ -209,6 +277,25 @@ void Stats::dump(const std::string &dir) {
             fprintf(f, "\n");
         }
         fclose(f);
+    }
+
+    if (!trace_dir_.empty()) {
+        if (prims_) fclose(prims_);
+        if (bars_) fclose(bars_);
+        prims_ = bars_ = nullptr;
+        const char *cause[SB_NUM] = {"next_full", "core_busy", "locked", "out_full"};
+        if (FILE *f = fopen((trace_dir_ + "/waits.csv").c_str(), "w")) {
+            fprintf(f, "router,queue,cause,type,src,dst,tag,row,b_type,b_src,b_dst,b_tag,b_row,wait_ns,first_ns,"
+                       "last_ns\n");
+            for (const auto &e : waits_) {
+                const auto &k = e.first;
+                fprintf(f, "%d,%s,%s", k[0], queue_name(k[1]).c_str(), cause[k[2]]);
+                for (int i = 3; i < 13; i++) fprintf(f, ",%d", k[i]);
+                fprintf(f, ",%s,%s,%s\n", ns(e.second[0]).c_str(), ns(e.second[1]).c_str(),
+                        ns(e.second[2]).c_str());
+            }
+            fclose(f);
+        }
     }
 
     if (FILE *f = create("requests.csv", "req,decode_pipe,prefill_start_ns,decode_admit_ns")) {

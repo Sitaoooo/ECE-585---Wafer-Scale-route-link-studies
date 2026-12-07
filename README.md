@@ -12,7 +12,7 @@ In `sched_pds` mode, `--mapping-config` now places cores: each line `x:y` moves 
 
 `dma_engine`, `kv_transfer` and `start_input_only` are on by default in `sched_pds` mode. The paper's fig11 workloads (300 requests) need `noc.kv_transfer` set to `false`, because the KV transfer handles at most 256 requests.
 
-`npusim --stats-dir DIR` writes link, queue, core, transfer and request counters as CSV files into `DIR` (described in `ece585/README.md`). Our scripts for building on Della and running the study are in `ece585/` (see `ece585/README.md`).
+`npusim --stats-dir DIR` writes link, queue, core, transfer and request counters as CSV files into `DIR` (described in `ece585/README.md`). With `WAFERAI_TRACE_DIR` set, it also traces every router wait and what it waited behind. Our scripts for building on Della and running the study are in `ece585/` (see `ece585/README.md`).
 
 We also fixed these bugs in the original code:
 
