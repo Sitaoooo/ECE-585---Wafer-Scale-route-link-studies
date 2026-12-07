@@ -77,6 +77,7 @@ void WorkerCoreExecutor::send_logic() {
                                        prim->tag_id, length, sc_bv<128>(0x1));
                     temp_msg.roofline_packets_ = roofline_packets;
                     temp_msg.source_ = cid;
+                    if (SPEC_DMA_ENGINE) take_send_slot(false);
                     send_buffer = temp_msg;
 
                     // send_helper_write = 3;
@@ -106,6 +107,7 @@ void WorkerCoreExecutor::send_logic() {
                 if (!ctrl_channel_avail_i.read())
                     wait(ev_ctrl_channel_avail_i);
 
+                if (SPEC_DMA_ENGINE) take_send_slot(true);
                 send_buffer =
                     Msg(MSG_TYPE::REQUEST, prim->des_id, prim->tag_id, cid);
 
@@ -126,6 +128,7 @@ void WorkerCoreExecutor::send_logic() {
                 if (!ctrl_channel_avail_i.read())
                     wait(ev_ctrl_channel_avail_i);
 
+                if (SPEC_DMA_ENGINE) take_send_slot(true);
                 send_buffer = Msg(MSG_TYPE::DONE, GRID_SIZE, cid);
 
                 if (SYSTEM_MODE == SIM_PD || SYSTEM_MODE == SIM_PDS) {
@@ -476,9 +479,13 @@ void WorkerCoreExecutor::recv_logic() {
                 // 如果是end包，则将recv_index归零，表示开始接收下一个core传来的数据（如果有的话）
                 if (temp.is_end_) {
                     // ACK 是控制消息，使用控制信道
-                    while (!atomic_helper_lock(sc_time_stamp(), 3) ||
-                           !ctrl_channel_avail_i.read()) {
+                    if (SPEC_DMA_ENGINE) {
+                        take_send_slot(true);
+                    } else {
+                        while (!atomic_helper_lock(sc_time_stamp(), 3) ||
+                               !ctrl_channel_avail_i.read()) {
                             wait(CYCLE, SC_NS);
+                        }
                     }
 
                     // 向host发送一个ack包
@@ -576,6 +583,8 @@ void WorkerCoreExecutor::recv_logic() {
                     need_long_wait = true;
                     if (SPEC_USE_BEHA_NOC)
                         roofline_packets = temp.roofline_packets_;
+                    if (SPEC_DMA_ENGINE && prim->type == RECV_DATA)
+                        roofline_packets = 0;
                 }
             }
 
@@ -584,9 +593,13 @@ void WorkerCoreExecutor::recv_logic() {
                 // 在模拟开始时接收配置，接收完毕之后发送一个ACK包给host，此原语需要对prim_queue进行压入，此原语执行完毕之后，进入RECV_DATA
                 if (wait_send) {
                     // ACK 是控制消息，使用控制信道
-                    while (!atomic_helper_lock(sc_time_stamp(), 3) ||
-                           !ctrl_channel_avail_i.read()) {
+                    if (SPEC_DMA_ENGINE) {
+                        take_send_slot(true);
+                    } else {
+                        while (!atomic_helper_lock(sc_time_stamp(), 3) ||
+                               !ctrl_channel_avail_i.read()) {
                             wait(CYCLE, SC_NS);
+                        }
                     }
 
                     // 正在等待向host发送ack包
@@ -638,6 +651,8 @@ void WorkerCoreExecutor::recv_logic() {
             }
         }
 
+        if (SPEC_DMA_ENGINE && prim->type == RECV_DATA && dma_rx_busy_ > sc_time_stamp())
+            wait(dma_rx_busy_ - sc_time_stamp());
         if (g_stats) g_stats->core_prim(cid, false, prim->type, sc_time_stamp() - t_prim);
         ev_block.notify(CYCLE, SC_NS);
         wait();
@@ -668,6 +683,7 @@ void WorkerCoreExecutor::req_logic() {
     queue<int> ack_queue;
 
     while (true) {
+        if (SPEC_DMA_ENGINE) ni_answer_requests();
         if (prim_queue.size()) {
             PrimBase *p = prim_queue.front();
 
@@ -694,9 +710,13 @@ void WorkerCoreExecutor::req_logic() {
                 // 发送ack包
                 // ACK 是控制消息，使用控制信道
                 while (ack_queue.size()) {
-                    while (!atomic_helper_lock(sc_time_stamp(), 3) ||
-                           !ctrl_channel_avail_i.read()) {
+                    if (SPEC_DMA_ENGINE) {
+                        take_send_slot(true);
+                    } else {
+                        while (!atomic_helper_lock(sc_time_stamp(), 3) ||
+                               !ctrl_channel_avail_i.read()) {
                             wait(CYCLE, SC_NS);
+                        }
                     }
 
                     int des = ack_queue.front();
@@ -711,6 +731,87 @@ void WorkerCoreExecutor::req_logic() {
             }
         }
 
+        if (SPEC_DMA_ENGINE) ni_answer_requests();
         wait();
+    }
+}
+
+void WorkerCoreExecutor::take_send_slot(bool ctrl) {
+    while (!(ctrl ? ctrl_channel_avail_i : channel_avail_i).read() ||
+           !atomic_helper_lock(sc_time_stamp(), 3)) {
+        sc_time next = present_time + sc_time(CYCLE, SC_NS);
+        wait(next > sc_time_stamp() ? next - sc_time_stamp() : sc_time(CYCLE, SC_NS));
+    }
+}
+
+void WorkerCoreExecutor::dma_logic() {
+    while (true) {
+        while (dma_jobs_.empty())
+            wait(ev_dma_job_);
+        Send_prim *job = dma_jobs_.front();
+        sc_time t_job = sc_time_stamp();
+        if (!msg_buffer_[MSG_TYPE::ACK].empty())
+            LOG_ERROR(logic.cpp) << "Core " << cid << " DMA: stale ACK from "
+                                 << msg_buffer_[MSG_TYPE::ACK].front().source_;
+
+        take_send_slot(true);
+        send_buffer = Msg(MSG_TYPE::REQUEST, job->des_id, job->tag_id, cid);
+        ev_send_helper.notify(0, SC_NS);
+        if (g_stats) g_stats->xfer_req(cid, job->des_id, job->tag_id);
+        wait(CYCLE, SC_NS);
+
+        while (msg_buffer_[MSG_TYPE::ACK].empty())
+            wait(ev_recv_msg_type_[MSG_TYPE::ACK]);
+        Msg ack = msg_buffer_[MSG_TYPE::ACK].front();
+        msg_buffer_[MSG_TYPE::ACK].pop();
+        if (ack.source_ != job->des_id)
+            LOG_ERROR(logic.cpp) << "Core " << cid << " DMA: ACK from " << ack.source_
+                                 << ", expected " << job->des_id;
+        if (g_stats) g_stats->xfer_ack(cid);
+
+        for (int n = 1;; n++) {
+            bool last = SPEC_USE_BEHA_NOC || n == job->max_packet;
+            int roofline = SPEC_USE_BEHA_NOC ? job->max_packet : 1;
+            TaskCoreContext context = generate_context(this);
+            job->taskCoreDefault(context);
+            if (!channel_avail_i.read())
+                wait(ev_channel_avail_i);
+            take_send_slot(false);
+            Msg m(last, MSG_TYPE::DATA, n, job->des_id, 0, job->tag_id,
+                  n == job->max_packet ? job->end_length : M_D_DATA, sc_bv<128>(0x1));
+            m.roofline_packets_ = roofline;
+            m.source_ = cid;
+            send_buffer = m;
+            ev_send_helper.notify(0, SC_NS);
+            if (g_stats) g_stats->xfer_sent(cid, n == 1, last, job->max_packet);
+            wait(roofline * CYCLE, SC_NS);
+            if (last) break;
+        }
+        if (g_stats) g_stats->dma_job(cid, sc_time_stamp() - t_job);
+        dma_jobs_.pop_front();
+        delete job;
+    }
+}
+
+void WorkerCoreExecutor::ni_answer_requests() {
+    while (true) {
+        queue<Msg> keep;
+        queue<int> acks;
+        while (!msg_buffer_[MSG_TYPE::REQUEST].empty()) {
+            Msg r = msg_buffer_[MSG_TYPE::REQUEST].front();
+            msg_buffer_[MSG_TYPE::REQUEST].pop();
+            if (SPEC_DMA_ENGINE)
+                acks.push(r.source_);
+            else
+                keep.push(r);
+        }
+        msg_buffer_[MSG_TYPE::REQUEST] = move(keep);
+        if (acks.empty())
+            return;
+        for (; !acks.empty(); acks.pop()) {
+            take_send_slot(true);
+            send_buffer = Msg(MSG_TYPE::ACK, acks.front(), acks.front(), cid);
+            ev_send_helper.notify(0, SC_NS);
+        }
     }
 }

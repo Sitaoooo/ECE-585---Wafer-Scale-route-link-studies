@@ -19,6 +19,7 @@ bool SPEC_USE_DRAMSYS = true;
 bool SPEC_FAST_WARMUP = true;
 bool SPEC_ROUTER_PIPE = false;
 bool SPEC_SEND_RECV_PARALLEL = false;
+bool SPEC_DMA_ENGINE = false;
 
 int HW_CORE_CREDIT = 5;
 int HW_PD_RATIO = 4;

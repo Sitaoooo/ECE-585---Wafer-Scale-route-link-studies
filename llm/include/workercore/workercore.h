@@ -18,6 +18,7 @@
 #include <memory>
 
 class WorkerCoreExecutor;
+class Send_prim;
 
 class WorkerCore : public sc_module {
 public:
@@ -93,6 +94,9 @@ public:
     bool comp_done = false;            // 并行策略：comp和send并行
     deque<PrimBase *> prim_queue;      // 用于存储所有需要依次执行的原语
     queue<PrimBase *> send_para_queue; // 并行策略：send和recv并行
+    deque<Send_prim *> dma_jobs_;
+    sc_event ev_dma_job_;
+    sc_time dma_rx_busy_ = SC_ZERO_TIME;
 
 
     /* ----------------SendHelper------------------- */
@@ -196,6 +200,9 @@ public:
     void recv_logic();
     void task_logic();
     void req_logic();
+    void take_send_slot(bool ctrl);
+    void dma_logic();
+    void ni_answer_requests();
 
     void send_helper(); // 同时在send和recv中被调用
     void call_systolic_array();

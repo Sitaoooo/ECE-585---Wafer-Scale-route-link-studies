@@ -156,6 +156,7 @@ WorkerCoreExecutor::WorkerCoreExecutor(const sc_module_name &n, int s_cid,
     dont_initialize();
 
     SC_THREAD(poll_buffer_i);
+    if (SPEC_DMA_ENGINE) { SC_THREAD(dma_logic); }
     sram_addr = new int(0);
 
     // 初始化PrimCoreContext
@@ -234,7 +235,20 @@ void WorkerCoreExecutor::worker_core_execute() {
         // switch_prim_block 收到 ev_block 触发 ev_block 在 send_logic 和
         // recv_logic 中触发
 
-        if (typeid(*p) == typeid(Send_prim)) {
+        bool dma_part = false;
+        if (SPEC_DMA_ENGINE) {
+            if (typeid(*p) == typeid(Send_prim)) {
+                Send_prim *sp = (Send_prim *)p;
+                dma_part = sp->type == SEND_REQ || sp->type == SEND_DATA;
+                if (sp->type == SEND_DATA) {
+                    dma_jobs_.push_back(new Send_prim(*sp));
+                    ev_dma_job_.notify(SC_ZERO_TIME);
+                }
+            } else if (typeid(*p) == typeid(Recv_prim))
+                dma_part = ((Recv_prim *)p)->type == RECV_ACK;
+        }
+        if (dma_part) {
+        } else if (typeid(*p) == typeid(Send_prim)) {
             // 触发 send_logic
             if (!SPEC_SEND_RECV_PARALLEL) {
                 ev_send.notify(CYCLE, SC_NS);
@@ -387,7 +401,10 @@ void WorkerCoreExecutor::poll_buffer_i() {
         msg_buffer_[m.msg_type_].push(m);
         ev_recv_msg_type_[m.msg_type_].notify(0, SC_NS);
 
-        if (IsBlockableMsgType(m.msg_type_) &&
+        bool dma_data = SPEC_DMA_ENGINE && m.msg_type_ == MSG_TYPE::DATA;
+        if (dma_data)
+            dma_rx_busy_ = max(dma_rx_busy_, sc_time_stamp()) + sc_time(m.roofline_packets_ * CYCLE, SC_NS);
+        if (!dma_data && IsBlockableMsgType(m.msg_type_) &&
             msg_buffer_[m.msg_type_].size() >= MAX_BUFFER_PACKET_SIZE) {
             core_busy_o.write(true);
             block_mark = m.msg_type_;
@@ -405,7 +422,8 @@ void WorkerCoreExecutor::poll_ctrl_buffer_i() {
             // 控制信道空闲时，检查当前所有控制消息类型的 buffer 是否有空间
             // 控制消息包括 REQUEST、ACK、DONE，它们不会被 IsBlockableMsgType 标记
             // 如果任何一个控制消息类型的 buffer 满了，就设置 busy
-            if (msg_buffer_[MSG_TYPE::REQUEST].size() >= MAX_BUFFER_PACKET_SIZE ||
+            if ((!SPEC_DMA_ENGINE &&
+                 msg_buffer_[MSG_TYPE::REQUEST].size() >= MAX_BUFFER_PACKET_SIZE) ||
                 msg_buffer_[MSG_TYPE::ACK].size() >= MAX_BUFFER_PACKET_SIZE ||
                 msg_buffer_[MSG_TYPE::DONE].size() >= MAX_BUFFER_PACKET_SIZE) {
                 ctrl_core_busy_o.write(true);
@@ -425,7 +443,8 @@ void WorkerCoreExecutor::poll_ctrl_buffer_i() {
 
         // 检查所有控制消息类型的 buffer 是否满
         // 如果任何一个满了，就设置 busy，阻止接收更多消息
-        if (msg_buffer_[MSG_TYPE::REQUEST].size() >= MAX_BUFFER_PACKET_SIZE ||
+        if ((!SPEC_DMA_ENGINE &&
+             msg_buffer_[MSG_TYPE::REQUEST].size() >= MAX_BUFFER_PACKET_SIZE) ||
             msg_buffer_[MSG_TYPE::ACK].size() >= MAX_BUFFER_PACKET_SIZE ||
             msg_buffer_[MSG_TYPE::DONE].size() >= MAX_BUFFER_PACKET_SIZE) {
             ctrl_core_busy_o.write(true);

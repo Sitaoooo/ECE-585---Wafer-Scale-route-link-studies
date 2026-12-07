@@ -90,6 +90,8 @@ config_helper_pds::config_helper_pds(string filename, sc_event *ev_sig,
         queue<int> q;
         idle_decode.push_back(q);
     }
+    if (SPEC_DMA_ENGINE && tp_size != 1)
+        LOG_ERROR(config_helper_pds.cpp) << "noc.dma_engine needs tp_size 1";
 
     for (int i = 0; i < req_cnt; i++) {
         RequestRecord record =
@@ -667,6 +669,7 @@ void config_helper_pds::generate_prims(int i, vector<Msg> &temp_buffer) {
             CalculatePacketNum(output_size, 1, 1, send_data->max_packet,
                                send_data->end_length);
 
+            bool recv_late = false;
             if (core_id / tp_size < prefill_core &&
                 stage_index[core_id / tp_size] == 1) {
                 // 如果是第一个核，则只发不收
@@ -696,9 +699,11 @@ void config_helper_pds::generate_prims(int i, vector<Msg> &temp_buffer) {
                                           recv_data_2->serialize()[0]));
             } else {
                 // 其余的核，统一先收后发
-                temp_buffer.push_back(Msg(false, MSG_TYPE::CONFIG, ++prim_seq,
-                                          core_id,
-                                          recv_data_2->serialize()[0]));
+                recv_late = SPEC_DMA_ENGINE;
+                if (!recv_late)
+                    temp_buffer.push_back(Msg(false, MSG_TYPE::CONFIG, ++prim_seq,
+                                              core_id,
+                                              recv_data_2->serialize()[0]));
                 temp_buffer.push_back(Msg(false, MSG_TYPE::CONFIG, ++prim_seq,
                                           core_id, send_req->serialize()[0]));
                 temp_buffer.push_back(Msg(false, MSG_TYPE::CONFIG, ++prim_seq,
@@ -706,6 +711,10 @@ void config_helper_pds::generate_prims(int i, vector<Msg> &temp_buffer) {
                 temp_buffer.push_back(Msg(false, MSG_TYPE::CONFIG, ++prim_seq,
                                           core_id, send_data->serialize()[0]));
             }
+
+            if (recv_late)
+                temp_buffer.push_back(Msg(false, MSG_TYPE::CONFIG, ++prim_seq, core_id,
+                                          recv_data_2->serialize()[0]));
 
             // tp组的第一个核需要向memInterface发送DONE信号
             PrimBase *send_done = new Send_prim(SEND_TYPE::SEND_DONE);

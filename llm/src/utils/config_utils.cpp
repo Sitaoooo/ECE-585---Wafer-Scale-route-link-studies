@@ -173,7 +173,13 @@ void ParseSimulationConfig(json j) {
             SPEC_FAST_WARMUP = conf_noc["fast_warmup"];
         if (conf_noc.contains("send_recv_parallel"))
             SPEC_SEND_RECV_PARALLEL = conf_noc["send_recv_parallel"];
+        if (conf_noc.contains("dma_engine"))
+            SPEC_DMA_ENGINE = conf_noc["dma_engine"];
     }
+    if (SPEC_DMA_ENGINE && SYSTEM_MODE != SIM_PDS)
+        LOG_ERROR(config_utils.cpp) << "noc.dma_engine needs mode sched_pds";
+    if (SPEC_DMA_ENGINE && (SPEC_SEND_RECV_PARALLEL || SPEC_ROUTER_PIPE))
+        LOG_ERROR(config_utils.cpp) << "noc.dma_engine excludes send_recv_parallel and router_pipe";
 
     if (j.contains("gpu")) {
         auto conf_gpu = j["gpu"];
