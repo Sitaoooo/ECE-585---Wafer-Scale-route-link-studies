@@ -100,8 +100,3 @@ All use the model of the paper's fig12 workload S42_21. W workloads run 6 prefil
 - The KV transfer needs the fixed-rate HBM model (`memory.use_beha_dram` true, the default). To time memory
   with DRAMSys instead, set `noc.kv_transfer` to false.
 - The paper's fig11 workloads (300 requests) also need `noc.kv_transfer` set to false.
-
-## TODO
-
-- `compare_configs.py` assumes the default placement. For a run with a mapping file it prints a warning; its
-  prefill and decode groups and its mesh figures still follow the default layout.
