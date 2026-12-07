@@ -1,0 +1,588 @@
+{
+ "sources": {
+  "S42_21": {
+   "path": "llm/test/workload_config/paper/fig12/S42_21.json",
+   "sha256": "6af481674d14d5613cf785bd341fa51dc164f0875d3d78f0d5c20294ede72134"
+  },
+  "9_pd_tp": {
+   "path": "llm/test/chores/9_pd_tp.json",
+   "sha256": "f553180e704cf70b1e907c8783863040459c19ff890b337e59da11930d4598f6",
+   "use": "communication scheme of the TP templates; not copied"
+  }
+ },
+ "copies": {
+  "hw_0_A64H60.json": {
+   "source": "llm/test/hardware_config/paper/fig12/0_A64H60.json",
+   "sha256": "acfbdfd5c360265b8318098314100a88183834dccb9fddc2ee3cc1a5562cc38e"
+  },
+  "mapping_default.spec": {
+   "source": "llm/test/mapping_config/default_mapping.spec",
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "sim_default_spec.json": {
+   "source": "llm/test/simulation_config/default_spec.json",
+   "sha256": "859c6c447da06342167396416537c14871839c35f043f78d9189349516aa6c17"
+  }
+ },
+ "workloads": {
+  "W1": {
+   "file": "W1.json",
+   "source": "S42_21",
+   "sha256": "b23c2c351ce4bf2e37c6b159361ad757bbc05b8d9d52ac68ddc6ad6ba1d7f949",
+   "requests": 4,
+   "seq_len": 54,
+   "eof_chance": 1.0,
+   "decode_steps_per_request": 2,
+   "tokens_per_request": 3,
+   "arrivals": "4 at 1 ns",
+   "diff_vs_S42_21": [
+    [
+     "/requests/count",
+     100,
+     4
+    ],
+    [
+     "/requests/eof_chance",
+     0.0053,
+     1.0
+    ]
+   ],
+   "purpose": "short run: 4 requests, 2 decode steps each",
+   "notes": ""
+  },
+  "W3": {
+   "file": "W3.json",
+   "source": "S42_21",
+   "sha256": "a3875a8d2e98dea0c7c2377751662d81ba531666b7bceeac7bbe74f628c7b7c2",
+   "requests": 12,
+   "seq_len": 54,
+   "eof_chance": 1.0,
+   "decode_steps_per_request": 2,
+   "tokens_per_request": 3,
+   "arrivals": "4 at 1 ns, 4 at 30 ms, 4 at 60 ms",
+   "diff_vs_S42_21": [
+    [
+     "/requests/count",
+     100,
+     12
+    ],
+    [
+     "/requests/eof_chance",
+     0.0053,
+     1.0
+    ],
+    [
+     "/requests/arrival",
+     [
+      1
+     ],
+     [
+      1,
+      1,
+      1,
+      1,
+      30000000,
+      30000000,
+      30000000,
+      30000000,
+      60000000,
+      60000000,
+      60000000,
+      60000000
+     ]
+    ]
+   ],
+   "purpose": "three waves of 4 requests; prefill and decode overlap",
+   "notes": "A 3-entry arrival list would not do this: the simulator gives every request past the list the last entry."
+  },
+  "W8": {
+   "file": "W8.json",
+   "source": "S42_21",
+   "sha256": "3ac0b026b5e74997511c6af82b4736d923c17ef18bcb7d7265e8f5e1d0b87255",
+   "requests": 8,
+   "seq_len": 54,
+   "eof_chance": 0.5,
+   "decode_steps_per_request": 4,
+   "tokens_per_request": 5,
+   "arrivals": "8 at 1 ns",
+   "diff_vs_S42_21": [
+    [
+     "/requests/count",
+     100,
+     8
+    ],
+    [
+     "/requests/eof_chance",
+     0.0053,
+     0.5
+    ]
+   ],
+   "purpose": "requests 6-7 in prefill while 0-5 decode",
+   "notes": ""
+  },
+  "W12s": {
+   "file": "W12s.json",
+   "source": "S42_21",
+   "sha256": "e0d7d1a00884173e59a055cadd92c5187b94d206e080dca29edc930a557fbc16",
+   "requests": 12,
+   "seq_len": 54,
+   "eof_chance": 0.5,
+   "decode_steps_per_request": 4,
+   "tokens_per_request": 5,
+   "arrivals": "1 at 1 ns, 1 at 5 ms, 1 at 10 ms, 1 at 15 ms, 1 at 20 ms, 1 at 25 ms, 1 at 30 ms, 1 at 35 ms, 1 at 40 ms, 1 at 45 ms, 1 at 50 ms, 1 at 55 ms",
+   "diff_vs_S42_21": [
+    [
+     "/requests/count",
+     100,
+     12
+    ],
+    [
+     "/requests/eof_chance",
+     0.0053,
+     0.5
+    ],
+    [
+     "/requests/arrival",
+     [
+      1
+     ],
+     [
+      1,
+      5000000,
+      10000000,
+      15000000,
+      20000000,
+      25000000,
+      30000000,
+      35000000,
+      40000000,
+      45000000,
+      50000000,
+      55000000
+     ]
+    ]
+   ],
+   "purpose": "one request every 5 ms, with idle periods",
+   "notes": ""
+  },
+  "W2late": {
+   "file": "W2late.json",
+   "source": "S42_21",
+   "sha256": "36e19f7cb30da99f0741659a5c32c0326cf566b505ab23c0c0db08d52651295d",
+   "requests": 2,
+   "seq_len": 54,
+   "eof_chance": 1.0,
+   "decode_steps_per_request": 2,
+   "tokens_per_request": 3,
+   "arrivals": "1 at 1 ns, 1 at 300 ms",
+   "diff_vs_S42_21": [
+    [
+     "/requests/count",
+     100,
+     2
+    ],
+    [
+     "/requests/eof_chance",
+     0.0053,
+     1.0
+    ],
+    [
+     "/requests/arrival",
+     [
+      1
+     ],
+     [
+      1,
+      300000000
+     ]
+    ]
+   ],
+   "purpose": "a request that arrives after the decode group went idle",
+   "notes": ""
+  },
+  "W100s": {
+   "file": "W100s.json",
+   "source": "S42_21",
+   "sha256": "9a5a3ed7ef96323740d0593d4880c8613307a1424057c6d32c1d4857945230a0",
+   "requests": 100,
+   "seq_len": 54,
+   "eof_chance": 0.03125,
+   "decode_steps_per_request": 64,
+   "tokens_per_request": 65,
+   "arrivals": "100 at 1 ns",
+   "diff_vs_S42_21": [
+    [
+     "/requests/eof_chance",
+     0.0053,
+     0.03125
+    ]
+   ],
+   "purpose": "all 100 requests of S42_21, 64 decode steps each instead of 378",
+   "notes": ""
+  },
+  "W100": {
+   "file": "W100.json",
+   "source": "S42_21",
+   "sha256": "6af481674d14d5613cf785bd341fa51dc164f0875d3d78f0d5c20294ede72134",
+   "requests": 100,
+   "seq_len": 54,
+   "eof_chance": 0.0053,
+   "decode_steps_per_request": 378,
+   "tokens_per_request": 379,
+   "arrivals": "100 at 1 ns",
+   "diff_vs_S42_21": [],
+   "purpose": "the full S42_21",
+   "notes": "Byte copy of S42_21.json."
+  },
+  "TP1": {
+   "file": "TP1.json",
+   "source": "S42_21",
+   "sha256": "c4ef7bbaf17d83271a41a186cff1b250e78875d43465ac96dfae3f0ca0790e2a",
+   "requests": 4,
+   "seq_len": 54,
+   "eof_chance": 1.0,
+   "decode_steps_per_request": 2,
+   "tokens_per_request": 3,
+   "arrivals": "4 at 1 ns",
+   "tp_size": 4,
+   "cores": {
+    "prefill": "0-27",
+    "decode": "28-55"
+   },
+   "diff_vs_S42_21": [
+    [
+     "/requests/count",
+     100,
+     4
+    ],
+    [
+     "/requests/eof_chance",
+     0.0053,
+     1.0
+    ],
+    [
+     "/model/prefill_cores",
+     42,
+     7
+    ],
+    [
+     "/model/decode_cores",
+     21,
+     7
+    ],
+    [
+     "/chips[0]/cores",
+     "one core per stage",
+     "4 cores per stage"
+    ]
+   ],
+   "purpose": "W1 on the tensor-parallel layout",
+   "notes": ""
+  },
+  "TP3": {
+   "file": "TP3.json",
+   "source": "S42_21",
+   "sha256": "ce30f5d2a0cf57e1bc7f090925f8003ea7b5b9a727ee2f3eb06f79024a738430",
+   "requests": 12,
+   "seq_len": 54,
+   "eof_chance": 1.0,
+   "decode_steps_per_request": 2,
+   "tokens_per_request": 3,
+   "arrivals": "4 at 1 ns, 4 at 30 ms, 4 at 60 ms",
+   "tp_size": 4,
+   "cores": {
+    "prefill": "0-27",
+    "decode": "28-55"
+   },
+   "diff_vs_S42_21": [
+    [
+     "/requests/count",
+     100,
+     12
+    ],
+    [
+     "/requests/eof_chance",
+     0.0053,
+     1.0
+    ],
+    [
+     "/requests/arrival",
+     [
+      1
+     ],
+     [
+      1,
+      1,
+      1,
+      1,
+      30000000,
+      30000000,
+      30000000,
+      30000000,
+      60000000,
+      60000000,
+      60000000,
+      60000000
+     ]
+    ],
+    [
+     "/model/prefill_cores",
+     42,
+     7
+    ],
+    [
+     "/model/decode_cores",
+     21,
+     7
+    ],
+    [
+     "/chips[0]/cores",
+     "one core per stage",
+     "4 cores per stage"
+    ]
+   ],
+   "purpose": "W3 on the tensor-parallel layout",
+   "notes": ""
+  },
+  "TPgap": {
+   "file": "TPgap.json",
+   "source": "S42_21",
+   "sha256": "84b13c99e7523794d9d9f611e48dab4ce1e811ad02e0a3b4bfcfc34aa0cda4a1",
+   "requests": 2,
+   "seq_len": 54,
+   "eof_chance": 1.0,
+   "decode_steps_per_request": 2,
+   "tokens_per_request": 3,
+   "arrivals": "1 at 1 ns, 1 at 300 ms",
+   "tp_size": 4,
+   "cores": {
+    "prefill": "0-27",
+    "decode": "28-55"
+   },
+   "diff_vs_S42_21": [
+    [
+     "/requests/count",
+     100,
+     2
+    ],
+    [
+     "/requests/eof_chance",
+     0.0053,
+     1.0
+    ],
+    [
+     "/requests/arrival",
+     [
+      1
+     ],
+     [
+      1,
+      300000000
+     ]
+    ],
+    [
+     "/model/prefill_cores",
+     42,
+     7
+    ],
+    [
+     "/model/decode_cores",
+     21,
+     7
+    ],
+    [
+     "/chips[0]/cores",
+     "one core per stage",
+     "4 cores per stage"
+    ]
+   ],
+   "purpose": "W2late on the tensor-parallel layout",
+   "notes": ""
+  },
+  "TP100s": {
+   "file": "TP100s.json",
+   "source": "S42_21",
+   "sha256": "b108f9f0ba12bf16a3db5cd8a3e8e4fe2db2a947da1b85b9630f5ec16939132c",
+   "requests": 100,
+   "seq_len": 54,
+   "eof_chance": 0.05555555555555555,
+   "decode_steps_per_request": 36,
+   "tokens_per_request": 37,
+   "arrivals": "100 at 1 ns",
+   "tp_size": 4,
+   "cores": {
+    "prefill": "0-27",
+    "decode": "28-55"
+   },
+   "diff_vs_S42_21": [
+    [
+     "/requests/eof_chance",
+     0.0053,
+     0.05555555555555555
+    ],
+    [
+     "/model/prefill_cores",
+     42,
+     7
+    ],
+    [
+     "/model/decode_cores",
+     21,
+     7
+    ],
+    [
+     "/chips[0]/cores",
+     "one core per stage",
+     "4 cores per stage"
+    ]
+   ],
+   "purpose": "all 100 requests of S42_21 on the tensor-parallel layout, 36 decode steps each",
+   "notes": ""
+  }
+ },
+ "tp_split_check": {
+  "prefill": {
+   "tokens": 54,
+   "matmul_weights_one_core": [
+    4915200,
+    1638400,
+    6553600,
+    6553600,
+    4915200,
+    1638400,
+    6553600,
+    6553600,
+    4915200,
+    1638400,
+    4915200,
+    4915200,
+    4915200,
+    1638400,
+    4915200,
+    4915200
+   ],
+   "matmul_weights_per_tp_core": [
+    1228800,
+    409600,
+    1638400,
+    1638400,
+    1228800,
+    409600,
+    1638400,
+    1638400,
+    1228800,
+    409600,
+    1228800,
+    1228800,
+    1228800,
+    409600,
+    1228800,
+    1228800
+   ],
+   "kv_bytes_per_request_one_core": 552960,
+   "kv_bytes_per_request_per_tp_core": 138240,
+   "attention_heads_one_core": 80,
+   "attention_heads_per_tp_core": 20,
+   "activation_bytes": 69120,
+   "stage_input_cast_bytes": [
+    69120,
+    69120,
+    69120
+   ],
+   "ring_chunk_bytes": 17280,
+   "ring_sends_per_core": [
+    48,
+    48,
+    48,
+    48
+   ],
+   "gather_bytes": [
+    1,
+    1,
+    1
+   ],
+   "messages_per_round": {
+    "0->1": 49,
+    "0->2": 1,
+    "0->3": 1,
+    "1->0": 1,
+    "1->2": 48,
+    "2->0": 1,
+    "2->3": 48,
+    "3->0": 49
+   }
+  },
+  "decode": {
+   "tokens": 1,
+   "matmul_weights_one_core": [
+    4915200,
+    1638400,
+    6553600,
+    6553600,
+    4915200,
+    1638400,
+    6553600,
+    6553600,
+    4915200,
+    1638400,
+    6553600,
+    6553600,
+    4915200,
+    1638400,
+    6553600,
+    6553600
+   ],
+   "matmul_weights_per_tp_core": [
+    1228800,
+    409600,
+    1638400,
+    1638400,
+    1228800,
+    409600,
+    1638400,
+    1638400,
+    1228800,
+    409600,
+    1638400,
+    1638400,
+    1228800,
+    409600,
+    1638400,
+    1638400
+   ],
+   "kv_bytes_per_request_one_core": 10240,
+   "kv_bytes_per_request_per_tp_core": 2560,
+   "attention_heads_one_core": 80,
+   "attention_heads_per_tp_core": 20,
+   "activation_bytes": 1280,
+   "stage_input_cast_bytes": [
+    1280,
+    1280,
+    1280
+   ],
+   "ring_chunk_bytes": 320,
+   "ring_sends_per_core": [
+    48,
+    48,
+    48,
+    48
+   ],
+   "gather_bytes": [
+    1,
+    1,
+    1
+   ],
+   "messages_per_round": {
+    "0->1": 49,
+    "0->2": 1,
+    "0->3": 1,
+    "1->0": 1,
+    "1->2": 48,
+    "2->0": 1,
+    "2->3": 48,
+    "3->0": 49
+   }
+  }
+ },
+ "generator": "ece585/regress/make_workloads.py"
+}

@@ -1,0 +1,102 @@
+{
+ "suite": "study_quick",
+ "description": "Quick workloads W1, W3, W8, W12s and W2late in packet mode with --stats-dir, each under six configurations (cfg): base = DMA and KV off, dma = noc.dma_engine, kv = noc.kv_transfer with a 16 KiB NI buffer, both = both switches, kv4m and both4m = the same with a 4 MiB NI buffer. noc.start_input_only is on in every configuration. Runs are named <workload>_<cfg>.",
+ "defaults": {
+  "timeout_s": 300,
+  "binary": "../../../build/npusim",
+  "args": [
+   "--stats-dir",
+   "{run_dir}/stats"
+  ],
+  "sim_patch": {
+   "noc": {
+    "use_beha_noc": false
+   }
+  }
+ },
+ "matrix": [
+  {
+   "name": "{wl}_{cfg}",
+   "base": {},
+   "axes": {
+    "wl": {
+     "W1": {
+      "workload": "W1"
+     },
+     "W3": {
+      "workload": "W3"
+     },
+     "W8": {
+      "workload": "W8"
+     },
+     "W12s": {
+      "workload": "W12s"
+     },
+     "W2late": {
+      "workload": "W2late"
+     }
+    },
+    "cfg": {
+     "base": {
+      "sim_patch": {
+       "noc": {
+        "dma_engine": false,
+        "kv_transfer": false,
+        "start_input_only": true
+       }
+      }
+     },
+     "dma": {
+      "sim_patch": {
+       "noc": {
+        "dma_engine": true,
+        "kv_transfer": false,
+        "start_input_only": true
+       }
+      }
+     },
+     "kv": {
+      "sim_patch": {
+       "noc": {
+        "dma_engine": false,
+        "kv_transfer": true,
+        "kv_ni_bytes": 16384,
+        "start_input_only": true
+       }
+      }
+     },
+     "both": {
+      "sim_patch": {
+       "noc": {
+        "dma_engine": true,
+        "kv_transfer": true,
+        "kv_ni_bytes": 16384,
+        "start_input_only": true
+       }
+      }
+     },
+     "kv4m": {
+      "sim_patch": {
+       "noc": {
+        "dma_engine": false,
+        "kv_transfer": true,
+        "kv_ni_bytes": 4194304,
+        "start_input_only": true
+       }
+      }
+     },
+     "both4m": {
+      "sim_patch": {
+       "noc": {
+        "dma_engine": true,
+        "kv_transfer": true,
+        "kv_ni_bytes": 4194304,
+        "start_input_only": true
+       }
+      }
+     }
+    }
+   }
+  }
+ ]
+}

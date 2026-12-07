@@ -1,0 +1,18 @@
+{
+ "suite": "study_tp",
+ "description": "Tensor-parallel workloads TP100s and TP3 (4 cores per pipeline stage) in packet mode with --stats-dir and log level 2. noc.use_beha_noc false, noc.start_input_only and noc.dma_engine on; per configuration (cfg): kvoff = noc.kv_transfer off, kv16k = KV transfer with a 16 KiB NI buffer, kv4m = KV transfer with a 4 MiB NI buffer. Runs are named <case>_<cfg>.",
+ "defaults": {
+  "timeout_s": 7200,
+  "binary": "../../../build/npusim",
+  "args": ["--stats-dir", "{run_dir}/stats"],
+  "sim_patch": {"noc": {"use_beha_noc": false, "start_input_only": true, "dma_engine": true}, "log": {"log_level": 2}}
+ },
+ "matrix": [
+  {"name": "{case}_{cfg}",
+   "base": {},
+   "axes": {"case": {"TP100s": {"workload": "TP100s"}, "TP3": {"workload": "TP3"}},
+            "cfg": {"kvoff": {"sim_patch": {"noc": {"kv_transfer": false, "kv_ni_bytes": 16384}}},
+                    "kv16k": {"sim_patch": {"noc": {"kv_transfer": true, "kv_ni_bytes": 16384}}},
+                    "kv4m": {"sim_patch": {"noc": {"kv_transfer": true, "kv_ni_bytes": 4194304}}}}}}
+ ]
+}

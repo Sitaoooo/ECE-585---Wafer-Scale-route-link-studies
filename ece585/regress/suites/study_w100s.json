@@ -1,0 +1,89 @@
+{
+ "suite": "study_w100s",
+ "description": "Main workload W100s (all 100 requests of S42_21 at 1 ns, 64 decode steps each) in packet mode with --stats-dir and log level 2, under the six configurations of study_quick.json. Runs are named W100s_<cfg>.",
+ "defaults": {
+  "timeout_s": 7200,
+  "workload": "W100s",
+  "binary": "../../../build/npusim",
+  "args": [
+   "--stats-dir",
+   "{run_dir}/stats"
+  ],
+  "sim_patch": {
+   "noc": {
+    "use_beha_noc": false
+   },
+   "log": {
+    "log_level": 2
+   }
+  }
+ },
+ "matrix": [
+  {
+   "name": "W100s_{cfg}",
+   "base": {},
+   "axes": {
+    "cfg": {
+     "base": {
+      "sim_patch": {
+       "noc": {
+        "dma_engine": false,
+        "kv_transfer": false,
+        "start_input_only": true
+       }
+      }
+     },
+     "dma": {
+      "sim_patch": {
+       "noc": {
+        "dma_engine": true,
+        "kv_transfer": false,
+        "start_input_only": true
+       }
+      }
+     },
+     "kv": {
+      "sim_patch": {
+       "noc": {
+        "dma_engine": false,
+        "kv_transfer": true,
+        "kv_ni_bytes": 16384,
+        "start_input_only": true
+       }
+      }
+     },
+     "both": {
+      "sim_patch": {
+       "noc": {
+        "dma_engine": true,
+        "kv_transfer": true,
+        "kv_ni_bytes": 16384,
+        "start_input_only": true
+       }
+      }
+     },
+     "kv4m": {
+      "sim_patch": {
+       "noc": {
+        "dma_engine": false,
+        "kv_transfer": true,
+        "kv_ni_bytes": 4194304,
+        "start_input_only": true
+       }
+      }
+     },
+     "both4m": {
+      "sim_patch": {
+       "noc": {
+        "dma_engine": true,
+        "kv_transfer": true,
+        "kv_ni_bytes": 4194304,
+        "start_input_only": true
+       }
+      }
+     }
+    }
+   }
+  }
+ ]
+}
