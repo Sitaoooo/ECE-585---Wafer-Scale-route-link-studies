@@ -8,9 +8,19 @@ What we added is controlled by settings in the `noc` section of the simulation c
 - `kv_transfer`: prefill cores send the KV cache to the decode cores over the mesh. `kv_ni_bytes` sets the receive buffer of a decode core's network interface (default 16384).
 - `start_input_only`: the host's START data carries only the model input.
 
+In `sched_pds` mode, `--mapping-config` now places cores: each line `x:y` moves the program of core x to core y.
+
 `dma_engine`, `kv_transfer` and `start_input_only` are on by default in `sched_pds` mode. The paper's fig11 workloads (300 requests) need `noc.kv_transfer` set to `false`, because the KV transfer handles at most 256 requests.
 
-`npusim --stats-dir DIR` writes link, queue, core, transfer and request counters as CSV files into `DIR`. We also fixed a few bugs in the original code (see the commit history). Our scripts for building on Della and running the study are in `ece585/` (see `ece585/README.md`).
+`npusim --stats-dir DIR` writes link, queue, core, transfer and request counters as CSV files into `DIR`. Our scripts for building on Della and running the study are in `ece585/` (see `ece585/README.md`).
+
+We also fixed these bugs in the original code:
+
+- Some attention steps read uninitialized values as byte counts, so identical runs gave different times.
+- In `sched_pds` mode the simulator crashed when prefill and decode rounds overlapped: the end of one group's round deleted steps that the other group's cores were still running.
+- A planning pass with nothing to plan for one group deleted the programs it had just made for the other group, so a run could hang, for example when a request arrived after the decode cores had gone idle.
+- Messages the host queued while it was already sending waited for its next send, up to a whole round.
+- The host missed a planning request that came while it was sending programs (a round end or a request arrival), so a group of cores could sit idle for a round.
 
 ---
 
