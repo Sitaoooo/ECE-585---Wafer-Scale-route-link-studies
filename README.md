@@ -1,6 +1,6 @@
 ## ECE 585 course project
 
-This repository is our course project for ECE 585. It extends [WaferAI-SIM](https://github.com/IPADS-SAI/WaferAI-SIM) by IPADS-SAI ([paper: arXiv 2510.05632](https://arxiv.org/abs/2510.05632)), which is released under the MIT License.
+This repository is our course project for ECE 585. It extends [WaferAI-SIM](https://github.com/IPADS-SAI/WaferAI-SIM) by IPADS-SAI ([paper: arXiv 2510.05632](https://arxiv.org/abs/2510.05632)).
 
 What we added is controlled by settings in the `noc` section of the simulation config:
 
