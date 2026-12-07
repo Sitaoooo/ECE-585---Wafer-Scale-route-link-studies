@@ -26,8 +26,9 @@ The simulator reads four files:
   `hw_0_A64H60.json`, the chip of the paper's fig12.
 - `--simulation-config`: how the network and memory are modeled, the log level, and our `noc` switches. We use
   `sim_default_spec.json`, with each suite's `sim_patch` merged in.
-- `--mapping-config`: not used in `sched_pds` mode, and `mapping_default.spec` is empty. Cores are assigned in
-  id order.
+- `--mapping-config`: moves cores. Each line `x:y` puts the program of core x on core y. In `sched_pds` mode,
+  x is the core's place in the default layout (prefill on cores 0 to 41, decode on 42 to 62), and no two cores
+  may land on the same core. `mapping_default.spec` is empty, so nothing moves.
 
 `run_suite.py` passes all four: the workload named in the suite and these three files, all from
 `ece585/regress/workloads/`. A suite entry can name other files with `hardware`, `mapping` and `sim_base`.
@@ -102,8 +103,5 @@ All use the model of the paper's fig12 workload S42_21. W workloads run 6 prefil
 
 ## TODO
 
-- Explicit core placement in `sched_pds` mode. The mapping file (`--mapping-config`, one `x:y` line per moved
-  core) is applied only in `dataflow` mode. In `sched_pds` the scheduler places stages by core id: core i is
-  stage (i mod 7) + 1, and its next stage is core i + 1. Supporting it means applying the same remap where the
-  scheduler addresses cores: the messages the host sends, the send targets in the programs (stage, KV and
-  group transfers), and the DONE and ACK messages coming back.
+- `compare_configs.py` assumes the default placement. For a run with a mapping file it prints a warning; its
+  prefill and decode groups and its mesh figures still follow the default layout.

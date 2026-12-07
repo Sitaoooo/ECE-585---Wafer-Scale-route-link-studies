@@ -164,6 +164,9 @@ def load_run(path, label: str | None = None, stats: str = "stats") -> Run:
     wl_dir = PROJECT / "ece585" / "regress" / "workloads"
     wl_path = _config_path(info, "workload", wl_dir)
     hw_path = _config_path(info, "hardware", wl_dir) or (wl_dir / "hw_0_A64H60.json")
+    map_path = _config_path(info, "mapping", wl_dir)
+    if map_path and map_path.read_text().strip():
+        problems.append(f"WARNING: {map_path.name} moves cores; the tables and figures assume the default placement")
     workload = _read_json(wl_path) if wl_path else {}
     if not workload:
         problems.append("WARNING: workload config not found: no arrival times; core groups of S42_21 assumed")
