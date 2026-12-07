@@ -1,5 +1,6 @@
 #include "router/router.h"
 #include "utils/print_utils.h"
+#include "utils/ece585.h"
 
 RouterMonitor::RouterMonitor(const sc_module_name &n,
                              Event_engine *event_engine)
@@ -98,6 +99,7 @@ void RouterUnit::end_of_elaboration() {
 
 void RouterUnit::router_execute() {
     while (true) {
+        if (g_stats) g_stats->router_step(this);
         bool flag_trigger = false;
 
         // 将输出信号都设置为初始值false
@@ -117,6 +119,7 @@ void RouterUnit::router_execute() {
                 Msg tt = DeserializeMsg(temp);
 
                 buffer_i[i].emplace(temp);
+                if (g_stats) g_stats->link(rid, SP_W_IN + i, SN_DATA, tt);
 
                 // need trigger again
                 flag_trigger = true;
@@ -132,6 +135,7 @@ void RouterUnit::router_execute() {
                 Msg tt = DeserializeMsg(temp);
 
                 ctrl_buffer_i[i].emplace(temp);
+                if (g_stats) g_stats->link(rid, SP_W_IN + i, SN_CTRL, tt);
 
                 // need trigger again
                 flag_trigger = true;
@@ -149,6 +153,7 @@ void RouterUnit::router_execute() {
                 Msg tt = DeserializeMsg(temp);
 
                 host_buffer_i->emplace(temp);
+                if (g_stats) g_stats->link(rid, SP_HOST_IN, SN_DATA, tt);
 
                 // need trigger again
                 flag_trigger = true;
@@ -160,6 +165,8 @@ void RouterUnit::router_execute() {
         for (int i = 0; i < DIRECTIONS - 1; i++) {
             // global update once
             data_sent_o[i].write(false);
+            if (g_stats && !channel_avail_i[i].read() && buffer_o[i].size())
+                g_stats->block(rid, SQ_DOUT + i, SB_NEXT_FULL);
             // 输出方向的buffer是否为满
             if (channel_avail_i[i].read() == false)
                 continue;
@@ -176,6 +183,7 @@ void RouterUnit::router_execute() {
 
             channel_o[i].write(temp);
             data_sent_o[i].write(true);
+            if (g_stats) g_stats->link(rid, i, SN_DATA, tt);
 
             // need trigger again
             flag_trigger = true;
@@ -186,6 +194,8 @@ void RouterUnit::router_execute() {
         for (int i = 0; i < DIRECTIONS - 1; i++) {
             // global update once
             ctrl_sent_o[i].write(false);
+            if (g_stats && !ctrl_channel_avail_i[i].read() && ctrl_buffer_o[i].size())
+                g_stats->block(rid, SQ_COUT + i, SB_NEXT_FULL);
             // 控制信道输出方向的buffer是否为满
             if (ctrl_channel_avail_i[i].read() == false)
                 continue;
@@ -201,6 +211,7 @@ void RouterUnit::router_execute() {
 
             ctrl_channel_o[i].write(temp);
             ctrl_sent_o[i].write(true);
+            if (g_stats) g_stats->link(rid, i, SN_CTRL, tt);
 
             // need trigger again
             flag_trigger = true;
@@ -217,6 +228,7 @@ void RouterUnit::router_execute() {
 
                 host_channel_o->write(temp);
                 host_data_sent_o->write(true);
+                if (g_stats) g_stats->link(rid, SP_HOST, SN_DATA, DeserializeMsg(temp));
 
                 // need trigger again
                 flag_trigger = true;
@@ -234,6 +246,7 @@ void RouterUnit::router_execute() {
 
                 host_ctrl_channel_o->write(temp);
                 host_ctrl_sent_o->write(true);
+                if (g_stats) g_stats->link(rid, SP_HOST, SN_CTRL, DeserializeMsg(temp));
 
                 // need trigger again
                 flag_trigger = true;
@@ -245,6 +258,8 @@ void RouterUnit::router_execute() {
         data_sent_o[CENTER].write(false);
         // 输出到本地core内的buffer非空
         if (buffer_o[CENTER].size()) {
+            if (g_stats && core_busy_i.read())
+                g_stats->block(rid, SQ_DOUT + CENTER, SB_CORE_BUSY);
             // core内部的接受队列是否满
             if (!core_busy_i.read()) {
                 // move the data out of the buffer
@@ -256,6 +271,7 @@ void RouterUnit::router_execute() {
 
                 channel_o[CENTER].write(temp);
                 data_sent_o[CENTER].write(true);
+                if (g_stats) g_stats->link(rid, SP_CORE, SN_DATA, tt);
             }
 
             // need trigger again
@@ -267,6 +283,8 @@ void RouterUnit::router_execute() {
         ctrl_sent_o[CENTER].write(false);
         // 控制信道输出到本地core内的buffer非空
         if (ctrl_buffer_o[CENTER].size()) {
+            if (g_stats && ctrl_core_busy_i.read())
+                g_stats->block(rid, SQ_COUT + CENTER, SB_CORE_BUSY);
             // 控制信道的core接受队列是否满（独立于数据信道）
             if (!ctrl_core_busy_i.read()) {
                 // move the ctrl data out of the buffer
@@ -278,6 +296,7 @@ void RouterUnit::router_execute() {
 
                 ctrl_channel_o[CENTER].write(temp);
                 ctrl_sent_o[CENTER].write(true);
+                if (g_stats) g_stats->link(rid, SP_CORE, SN_CTRL, tt);
             }
 
             // need trigger again
@@ -292,6 +311,9 @@ void RouterUnit::router_execute() {
             // 先x后y的路由
             Directions next = GetNextHop(d, rid);
 
+            if (g_stats)
+                g_stats->route_block(rid, SQ_HOST_IN, output_lock[next] != -1,
+                                     buffer_o[next].size() >= MAX_BUFFER_PACKET_SIZE);
             if (buffer_o[next].size() < MAX_BUFFER_PACKET_SIZE &&
                 output_lock[next] == -1) {
                 host_buffer_i->pop();
@@ -313,6 +335,10 @@ void RouterUnit::router_execute() {
 
             // 控制信道不需要上锁机制，直接检查buffer是否满
             // REQUEST包和其他控制消息（ACK/DONE）一样直接流动，不需要req_queue
+            if (g_stats)
+                g_stats->route_block(rid, SQ_CIN + i, false,
+                                     (out == HOST ? host_ctrl_buffer_o->size() : ctrl_buffer_o[out].size()) >=
+                                         MAX_BUFFER_PACKET_SIZE);
             if (out == HOST) {
                 if (host_ctrl_buffer_o->size() >= MAX_BUFFER_PACKET_SIZE)
                     continue;
@@ -339,6 +365,11 @@ void RouterUnit::router_execute() {
             Msg m = DeserializeMsg(temp);
             Directions out = GetNextHop(m.des_, rid);
 
+            if (g_stats)
+                g_stats->route_block(rid, SQ_DIN + i,
+                                     m.des_ != GRID_SIZE && output_lock[out] != -1 && output_lock[out] != m.tag_id_,
+                                     (out == HOST ? host_buffer_o->size() : buffer_o[out].size()) >=
+                                         MAX_BUFFER_PACKET_SIZE);
 
 
             if (m.des_ != GRID_SIZE && output_lock[out] != -1 &&

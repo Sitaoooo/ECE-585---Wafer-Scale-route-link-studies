@@ -24,6 +24,7 @@
 #include "utils/print_utils.h"
 #include "utils/system_utils.h"
 #include "workercore/workercore.h"
+#include "utils/ece585.h"
 
 
 void WorkerCoreExecutor::send_logic() {
@@ -32,6 +33,7 @@ void WorkerCoreExecutor::send_logic() {
 
         prim->data_packet_id = 0;
         bool job_done = false; // 结束内圈循环的标志
+        sc_time t_prim = sc_time_stamp();
 
         LOG_INFO(PRIM) << "Core " << cid << " start send primitive "
                        << GetEnumSendType(prim->type);
@@ -80,6 +82,8 @@ void WorkerCoreExecutor::send_logic() {
                     // send_helper_write = 3;
                     atomic_helper_lock(sc_time_stamp(), 3);
                     ev_send_helper.notify(0, SC_NS);
+                    if (g_stats)
+                        g_stats->xfer_sent(cid, prim->data_packet_id == 1, is_end_packet, prim->max_packet);
 
                     if (is_end_packet) {
                         LOG_DEBUG(NETWORK)
@@ -107,6 +111,7 @@ void WorkerCoreExecutor::send_logic() {
 
                 send_helper_write = 3;
                 ev_send_helper.notify(0, SC_NS);
+                if (g_stats) g_stats->xfer_req(cid, prim->des_id, prim->tag_id);
 
                 LOG_DEBUG(NETWORK)
                     << "Core " << cid << " -> REQ -> " << prim->des_id;
@@ -154,6 +159,7 @@ void WorkerCoreExecutor::send_logic() {
             }
         }
 
+        if (g_stats) g_stats->core_prim(cid, true, prim->type, sc_time_stamp() - t_prim);
         ev_block.notify(CYCLE, SC_NS);
         wait();
     }
@@ -416,6 +422,7 @@ void WorkerCoreExecutor::recv_logic() {
         bool wait_send = false;
         bool job_done = false;
         vector<sc_bv<128>> segments; // 单个原语配置的所有数据包
+        sc_time t_prim = sc_time_stamp();
 
         LOG_INFO(PRIM) << "Core " << cid << " start receive primitive "
                        << GetEnumRecvType(prim->type);
@@ -438,6 +445,7 @@ void WorkerCoreExecutor::recv_logic() {
                 // 接收到数据包
                 Msg m = msg_buffer_[MSG_TYPE::ACK].front();
                 msg_buffer_[MSG_TYPE::ACK].pop();
+                if (g_stats) g_stats->xfer_ack(cid);
 
                 if (m.msg_type_ == ACK) {
                     job_done = true;
@@ -630,6 +638,7 @@ void WorkerCoreExecutor::recv_logic() {
             }
         }
 
+        if (g_stats) g_stats->core_prim(cid, false, prim->type, sc_time_stamp() - t_prim);
         ev_block.notify(CYCLE, SC_NS);
         wait();
     }

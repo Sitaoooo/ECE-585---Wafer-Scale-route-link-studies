@@ -6,6 +6,7 @@
 #include "utils/msg_utils.h"
 #include "utils/prim_utils.h"
 #include "utils/system_utils.h"
+#include "utils/ece585.h"
 
 config_helper_pds::config_helper_pds(string filename, sc_event *ev_sig,
                                      int config_chip_id) {
@@ -336,6 +337,7 @@ void config_helper_pds::iter_start(PD_JOB type) {
                                 Stage(req.id, PREFILL,
                                       req.seq_len / req.prefill_iters));
                             req.phase = PREFILL;
+                            if (g_stats) g_stats->req(req.id, RQ_PREFILL_START, sc_time_stamp().value());
                             req.prefill_distribute++;
 
                             if (++done == batch_size)
@@ -385,6 +387,7 @@ void config_helper_pds::iter_start(PD_JOB type) {
                 while (waiting_list.size() && credit < HW_CORE_CREDIT) {
                     int req_id = waiting_list.front();
                     waiting_list.pop();
+                    if (g_stats) g_stats->req(req_id, RQ_ADMIT, sc_time_stamp().value());
                     credit += 1;
                     new_stage_1.push_back(Stage(req_id, DECODE, 1));
                 }
@@ -393,6 +396,7 @@ void config_helper_pds::iter_start(PD_JOB type) {
                 while (req_decode.size() && credit < HW_CORE_CREDIT) {
                     int req_id = req_decode.front();
                     req_decode.pop();
+                    if (g_stats) g_stats->req(req_id, RQ_ADMIT, sc_time_stamp().value());
                     credit += 1;
                     new_stage_1.push_back(Stage(req_id, DECODE, 1));
                 }

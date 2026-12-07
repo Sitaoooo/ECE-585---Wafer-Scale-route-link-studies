@@ -7,6 +7,7 @@
 #include "utils/print_utils.h"
 #include "utils/simple_flags.h"
 #include "utils/system_utils.h"
+#include "utils/ece585.h"
 #include <ctime>
 #include <filesystem>
 #include <fstream>
@@ -35,6 +36,8 @@ Define_string_opt("--mapping-config", g_flag_mapping_config,
                   "mapping config file");
 
 Define_int64_opt("--trace-window", g_flag_trace_window, 2, "Trace window size");
+Define_string_opt("--stats-dir", g_flag_stats_dir, "",
+                  "write counter CSV files into this folder");
 
 int sc_main(int argc, char *argv[]) {
     clock_t start = clock();
@@ -69,6 +72,7 @@ int sc_main(int argc, char *argv[]) {
              g_flag_simulation_config, g_flag_mapping_config);
     InitGlobalMembers();
     InitializeMemorySpec();
+    if (!g_flag_stats_dir.empty()) g_stats = new Stats(GRID_SIZE);
 
     // init_dram_areas();
     // initialize_cache_structures();
@@ -80,6 +84,7 @@ int sc_main(int argc, char *argv[]) {
     sc_clock clk("clk", CYCLE, SC_NS);
 
     sc_start();
+    if (g_stats) g_stats->dump(g_flag_stats_dir);
 
     // destroy_dram_areas();
     // destroy_cache_structures();

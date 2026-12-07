@@ -25,6 +25,7 @@
 #include "utils/print_utils.h"
 #include "utils/system_utils.h"
 #include "workercore/workercore.h"
+#include "utils/ece585.h"
 
 using namespace std;
 
@@ -381,6 +382,8 @@ void WorkerCoreExecutor::poll_buffer_i() {
         }
 
         Msg m = DeserializeMsg(channel_i.read());
+        if (g_stats && m.msg_type_ == MSG_TYPE::DATA && m.is_end_)
+            g_stats->xfer_recv(m.source_, cid, m.tag_id_);
         msg_buffer_[m.msg_type_].push(m);
         ev_recv_msg_type_[m.msg_type_].notify(0, SC_NS);
 
