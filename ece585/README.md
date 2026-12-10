@@ -108,6 +108,9 @@ numpy, pandas and matplotlib 3.7 or newer.
 `python3 ece585/regress/compare_runs.py RUN_A RUN_B` compares two run folders: token times, printed output,
 core logs and event trace.
 
+`ece585/reference_runs/` has the token times and counter files of our runs of the three suites, to compare with
+yours (see its README).
+
 ## Workloads
 
 All use the model of the paper's fig12 workload S42_21. W workloads run 6 prefill and 3 decode pipelines of 7 stages
